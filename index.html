@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>生命靈數占卜</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- 全部為 SIL OFL 1.1 開源字型，可自由商用。
+     無網路時會自動退回系統字型，版面不受影響。 -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Reggae+One&family=Dela+Gothic+One&display=swap">
+<link rel="stylesheet" href="src/app.css">
+</head>
+<body>
+
+<audio id="bgm" loop preload="auto"></audio>
+
+<div id="unlockBar"></div>
+
+<div id="stage">
+  <button id="aboutBtn" aria-label="關於與設定" title="關於">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none"
+         stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".6" fill="currentColor"/>
+    </svg>
+  </button>
+  <button id="mute" aria-label="背景音樂開關" title="背景音樂">
+    <svg viewBox="0 0 24 24" width="17" height="17" fill="none"
+         stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/>
+      <path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7"/>
+      <path class="wave" d="M19 6a8.5 8.5 0 0 1 0 12"/>
+      <path class="slash" d="M4 4l16 16"/>
+    </svg>
+  </button>
+  <video class="vid" id="v1" poster="assets/img/v1-poster.jpg" playsinline muted preload="auto"></video>
+  <video class="vid" id="v2" poster="assets/img/v2-poster.jpg" playsinline loop preload="auto"></video>
+  <video class="vid" id="v3" poster="assets/img/v3-poster.jpg" playsinline preload="auto"></video>
+  <video class="vid" id="v4" poster="assets/img/v4-poster.jpg" playsinline preload="auto"></video>
+
+  <div id="missing"><div class="inner" id="missingBody"></div></div>
+
+  <!-- 透明熱區：位置由 HOTSPOTS 決定 -->
+  <button class="hot" id="hotBall" data-label="水晶球" aria-label="輕觸水晶球"></button>
+  <button class="hot" id="hotSun" data-label="日／月" aria-label="回到屋內"></button>
+
+  <div class="panel" id="pIntro">
+    <div class="titlebox">
+      <h1>生命靈數占卜</h1>
+      <p>生 命 靈 數　·　五 行　·　流 年</p>
+    </div>
+    <div class="hint" id="introHint">輕 觸 水 晶 球</div>
+  </div>
+
+  <div class="panel" id="pCollect">
+    <div class="ask" id="askBox">
+      <h2>請 選 擇 出 生<br>西 元 年 / 月 / 日</h2>
+      <div class="bdsel" id="bdSel">
+        <select id="bdY" aria-label="出生年"></select>
+        <select id="bdM" aria-label="出生月"></select>
+        <select id="bdD" aria-label="出生日"></select>
+      </div>
+      <div class="bdbar" id="bdBar"></div>
+      <div class="err" id="err"></div>
+    </div>
+    <div class="hint" id="collectHint">填 妥 後 輕 觸 水 晶 球</div>
+  </div>
+
+  <div class="panel" id="pQuiz"></div>
+
+  <div class="panel" id="pCalc"><div id="prog"></div></div>
+
+  <div class="panel" id="pReveal"><div id="num"></div></div>
+
+  <div id="book">
+    <div id="pages"></div>
+  </div>
+  <div id="sales"></div>
+</div>
+
+<div id="about"></div>
+
+<script src="src/engine.js"></script>
+<script src="src/content.js"></script>
+<script src="src/magnetic.js"></script>
+<script src="src/magnetic-content.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>
