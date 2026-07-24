@@ -434,6 +434,35 @@ function populateBirthdaySelects(){
 }
 populateBirthdaySelects();
 
+/* 出生時間（選填）：時 0–23、分 0–59。
+   不強制填寫，只用來讓「同一天出生的人」在磁場分析上多一層區隔。 */
+function populateTimeSelects(){
+  const bdH=document.getElementById("bdH"), bdMin=document.getElementById("bdMin");
+  let h="<option value=\"\">時</option>";
+  for(let n=0;n<=23;n++) h+=`<option value="${n}">${String(n).padStart(2,"0")}</option>`;
+  bdH.innerHTML=h;
+  let m="<option value=\"\">分</option>";
+  for(let n=0;n<=59;n++) m+=`<option value="${n}">${String(n).padStart(2,"0")}</option>`;
+  bdMin.innerHTML=m;
+}
+populateTimeSelects();
+
+/* 選填欄位不影響是否可送出，但變動時仍要重新倒數，
+   避免使用者正在選時間，卻被舊的倒數計時器搶先送出。 */
+["bdH","bdMin"].forEach(id=>{
+  document.getElementById(id).addEventListener("change", ()=>{
+    if(stage==="collect" && validBirthday()) scheduleAutoSubmit();
+  });
+  document.getElementById(id).addEventListener("keydown", e=>{
+    if(e.key==="Enter" && validBirthday()) submit();
+  });
+});
+function currentBirthTimeStr(){
+  const h=document.getElementById("bdH").value, m=document.getElementById("bdMin").value;
+  if(h==="" || m==="") return null;
+  return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0");
+}
+
 function currentBirthdayStr(){
   const y=+document.getElementById("bdY").value||0;
   const m=+document.getElementById("bdM").value||0;
@@ -526,6 +555,7 @@ function submit(){
     const v = validateDate(d);
     if(!v.ok) throw new Error(v.reason);
     birthday = d;
+    birthTime = currentBirthTimeStr();   // 選填，沒選就是 null
   }catch(e){
     document.getElementById("err").textContent=e.message; return;
   }
@@ -533,6 +563,7 @@ function submit(){
 }
 
 let birthday = null;
+let birthTime = null;   // "HH:MM" 或 null（使用者可略過不填）
 
 /* ── 三道題 ── */
 function renderQuiz(){
@@ -570,7 +601,11 @@ function finishQuiz(){
   try{
     chart  = computeChart(birthday, { baseYear:new Date().getFullYear(), ...answers });
     report = generateReport(chart);
-    magnet = analyzeNumber(birthday.replace(/-/g,""));
+    // 生命靈數（西洋數字學）本身只認年月日，不動它的方法論；
+    // 出生時間選填時，併入「八星磁場」這套本來就吃任意數字的系統，
+    // 讓同一天出生的人在磁場分析上能多一層區隔。
+    const magDigits = birthday.replace(/-/g,"") + (birthTime ? birthTime.replace(":","") : "");
+    magnet = analyzeNumber(magDigits);
     magRep = generateMagneticReport(magnet, chart);
   }catch(e){
     document.getElementById("err").textContent = e.message;
@@ -698,7 +733,6 @@ function gridSVG(gr){
     if(c){
       out+=`<circle cx="${x}" cy="${y}" r="17" fill="rgba(201,162,39,.2)" stroke="#C9A227" stroke-width="1.5"/>`;
       out+=`<text x="${x}" y="${y+6}" text-anchor="middle" font-size="17" font-family="var(--magic)" fill="#FFF3D6">${n}</text>`;
-      if(c>1) out+=`<text x="${x+15}" y="${y-11}" text-anchor="middle" font-size="10" font-family="var(--sans)" fill="#E8A33D">×${c}</text>`;
     }else{
       out+=`<circle cx="${x}" cy="${y}" r="17" fill="none" stroke="rgba(240,235,224,.18)" stroke-width="1.5" stroke-dasharray="3 3"/>`;
       out+=`<text x="${x}" y="${y+6}" text-anchor="middle" font-size="16" font-family="var(--sans)" fill="rgba(240,235,224,.22)">${n}</text>`;
@@ -948,6 +982,8 @@ function buildReport(){
          <p>${m.desc}</p>
          <p class="tip"><b>建議</b>${m.fill}</p>`).join("")}`:""}
      <p class="q">八星磁場的化解</p>
+     ${birthTime?`<p class="dim">（已將你填寫的出生時間 ${birthTime} 一併納入磁場計算，
+        同一天出生的人會因此有不同結果。）</p>`:""}
      <p>${mg.resolve.summary}</p>
      ${mg.resolve.unresolved.map(x=>`
        <div class="res no"><div class="h">${x.field}　尚未化解</div>
@@ -977,11 +1013,8 @@ function buildReport(){
          但要走哪一條，從來都是你自己決定的。</p>
       <button class="backlink" id="restart">重新測算</button></section>`;
   }else{
-    /* 頁尾只留按鈕，不重複標價——
-       同一個價格出現兩次會像在推銷，看過的人也不需要再被提醒一次。 */
-    h += `<div class="wall foot">
-      <p class="foot-n">看完了嗎？完整命盤還在上面等你。</p>
-      <button class="cta big" id="buyNow">立 即 解 鎖 完 整 報 告</button>
+    // 只留重新測算連結，購買入口只在上方付費牆出現一次，不重複推銷
+    h += `<div class="footend">
       <button class="backlink" id="restart">重新測算</button>
     </div>`;
   }
@@ -1407,8 +1440,9 @@ function restart(){
   const bar = document.getElementById("unlockBar");
   if(bar) bar.classList.remove("on");
   document.body.classList.remove("hasbar");
-  ["bdY","bdM","bdD"].forEach(id=>document.getElementById(id).value="");
+  ["bdY","bdM","bdD","bdH","bdMin"].forEach(id=>document.getElementById(id).value="");
   fillDays();
+  birthTime=null;
   document.getElementById("err").textContent="";
   chart=null; report=null; magnet=null; magRep=null;
   go("intro");

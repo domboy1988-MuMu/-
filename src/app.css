@@ -258,6 +258,14 @@ body.calib .hot::after{animation:none;opacity:0}
   animation:countfill 1s linear forwards;
 }
 @keyframes countfill{from{width:0%}to{width:100%}}
+/* 出生時間：選填，視覺上要比必填的年/月/日輕，
+   避免使用者誤以為這是必填欄位而卡住。 */
+.ask .bdtime{margin-top:16px}
+.ask .bdtime-k{
+  font-size:10px;letter-spacing:.2em;text-indent:.2em;
+  color:rgba(240,235,224,.5);margin-bottom:8px;
+}
+.ask .bdsel-time select{font-size:15px;padding:11px 4px;opacity:.85}
 .ask .err{
   min-height:20px;margin-top:10px;font-size:12.5px;color:#E58B7B;
   text-shadow:0 1px 8px #000;

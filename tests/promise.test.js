@@ -107,8 +107,8 @@ setup("1988-07-20");
      `${(f.match(new RegExp(`>${price}<`, "g")) || []).length} 處`);
   ok("標示為一次付費", /一次付費/.test(f));
   ok("有購買按鈕", /id="buyNow"/.test(f));
-  // 頁首與頁尾各一個購買點，捲到哪都能買
-  ok("上下各有購買入口", (f.match(/id="buyNow"/g) || []).length >= 2,
+  ok("只有一個購買入口（不重複推銷）",
+     (f.match(/id="buyNow"/g) || []).length === 1,
      `${(f.match(/id="buyNow"/g) || []).length} 處`);
 }
 
