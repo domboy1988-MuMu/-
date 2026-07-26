@@ -3,7 +3,7 @@ chcp 65001 >nul
 cd /d "%~dp0"
 echo.
 echo  正在啟動本機伺服器...
-echo  啟動後請用瀏覽器打開： http://localhost:8000/demo.html
+echo  啟動後請用瀏覽器打開： http://localhost:8000/index.html
 echo  要關閉伺服器請按 Ctrl+C
 echo.
 py -m http.server 8000 2>nul || python -m http.server 8000 2>nul || (

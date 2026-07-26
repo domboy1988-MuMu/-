@@ -14,6 +14,7 @@
 <body>
 
 <audio id="bgm" loop preload="auto"></audio>
+<audio id="clickSfx" preload="auto"></audio>
 
 <div id="unlockBar"></div>
 
@@ -35,6 +36,7 @@
   </button>
   <video class="vid" id="v1" poster="assets/img/v1-poster.jpg" playsinline muted preload="auto"></video>
   <video class="vid" id="v2" poster="assets/img/v2-poster.jpg" playsinline loop preload="auto"></video>
+  <div class="ballglow" id="ballGlow"></div>
   <video class="vid" id="v3" poster="assets/img/v3-poster.jpg" playsinline preload="auto"></video>
   <video class="vid" id="v4" poster="assets/img/v4-poster.jpg" playsinline preload="auto"></video>
 
@@ -49,7 +51,8 @@
       <h1>生命靈數占卜</h1>
       <p>生 命 靈 數　·　五 行　·　流 年</p>
     </div>
-    <div class="hint" id="introHint">輕 觸 水 晶 球</div>
+    <div class="hint" id="introHint">歡 迎 來 到 魔 法 小 屋</div>
+    <div class="hint sub" id="introSub">－ 點 擊 畫 面 進 入 測 驗 －</div>
   </div>
 
   <div class="panel" id="pCollect">
@@ -60,13 +63,16 @@
         <select id="bdM" aria-label="出生月"></select>
         <select id="bdD" aria-label="出生日"></select>
       </div>
-      <div class="bdbar" id="bdBar"></div>
       <div class="bdtime">
         <div class="bdtime-k">出 生 時 間　·　選 填，同 天 生 日 更 精 準</div>
         <div class="bdsel bdsel-time">
           <select id="bdH" aria-label="出生時"></select>
           <select id="bdMin" aria-label="出生分"></select>
         </div>
+        <label class="bdtime-skip" for="bdNoTime">
+          <input type="checkbox" id="bdNoTime">
+          <span>不 知 道 自 己 的 出 生 時 辰</span>
+        </label>
       </div>
       <div class="err" id="err"></div>
     </div>
@@ -75,7 +81,6 @@
 
   <div class="panel" id="pQuiz"></div>
 
-  <div class="panel" id="pCalc"><div id="prog"></div></div>
 
   <div class="panel" id="pReveal"><div id="num"></div></div>
 
@@ -91,6 +96,7 @@
 <script src="src/content.js"></script>
 <script src="src/magnetic.js"></script>
 <script src="src/magnetic-content.js"></script>
+<script src="src/video-data.js"></script>
 <script src="src/app.js"></script>
 </body>
 </html>
