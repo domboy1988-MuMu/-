@@ -1,0 +1,1289 @@
+/* 影片層：畫面本身 */
+.vid{
+  position:absolute;inset:0;width:100%;height:100%;
+  object-fit:cover;opacity:0;transition:opacity .6s ease;
+  pointer-events:none;z-index:1;
+}
+.vid.on{opacity:1}
+/* 硬切模式：暫時關閉淡入淡出，用於 v3 → v4 的直接轉換 */
+#stage.nofade .vid{transition:none}
+
+/* ═══════════════════════════════════════════════════════════
+   字型｜全部採用 SIL Open Font License 1.1，可自由商用
+   （原指定的文鼎黑體／石井黑體／虹蛸天国皆為商用授權字型，
+     此處改用經查證的開源對應字型，授權說明見 assets/fonts/README.md）
+
+   主標題　台北黑體 Taipei Sans TC　→ 對標印刷風格黑體（文鼎／華康一系）
+   副標題　思源黑體 Noto Sans TC　　→ 乾淨的人文黑體，長文可讀性佳
+   魔法數字 Dela Gothic One　　　　 → 厚實穩重的極粗黑體，單字放大時最有份量
+
+   載入順序：先用系統已安裝的 → 再用 assets/fonts/ 內的檔案 →
+             最後由 Google Fonts CDN 供應（已於 HTML 引入）
+   ═══════════════════════════════════════════════════════════ */
+
+/* 主標題：台北黑體（需自行安裝或放入字型檔；未安裝時自動退回思源黑體） */
+@font-face{
+  font-family:"TitleFont";
+  src:local("Taipei Sans TC Beta"), local("TaipeiSansTCBeta-Bold"),
+      local("Taipei Sans TC"), local("台北黑體"),
+      url("../assets/fonts/title.woff2") format("woff2"),
+      url("../assets/fonts/title.ttf") format("truetype");
+  font-weight:400 700; font-display:swap;
+}
+/* 魔法數字：Reggae One（Google Fonts 已供應，此處僅供離線時使用本地檔） */
+@font-face{
+  font-family:"MagicLocal";
+  src:local("Reggae One"), local("ReggaeOne-Regular"),
+      local("Dela Gothic One"), local("DelaGothicOne-Regular"),
+      url("../assets/fonts/magic.woff2") format("woff2"),
+      url("../assets/fonts/magic.ttf") format("truetype");
+  font-weight:400 900; font-display:swap;
+}
+
+:root{
+  --sumi:#0B0E1A;      /* 墨 */
+  --ai:#16233F;        /* 藍染 */
+  --kin:#C9A227;       /* 金 */
+  --hi:#E8A33D;        /* 燈火 */
+  --hakuji:#F0EBE0;    /* 白磁 */
+  /* 主標題：台北黑體（OFL）→ 思源黑體 → 系統黑體 */
+  /* 解鎖橫幅的高度。橫幅本身與被它推開的元素共用此值，
+     改動時只需改這裡，不會出現「推得不夠」或「推過頭」。 */
+  /* 解鎖橫幅高度。此為保底值，實際值由 measureBar() 於執行時量測後覆寫，
+     因為高度會隨字型、瀏海與系統字級縮放而變。 */
+  --bar-h:34px;
+  --serif:"TitleFont","Taipei Sans TC Beta","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+  /* 副標題與內文：思源黑體（OFL）→ 系統黑體 */
+  --sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+  /* 魔法數字：Reggae One（OFL）→ Dela Gothic One（OFL）→ 系統極粗字 */
+  --magic:"Dela Gothic One","MagicLocal","Reggae One","Arial Black","Noto Sans TC",sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#000;overflow:hidden}
+body{font-family:var(--sans);color:var(--hakuji)}
+
+/* 9:16 舞台 */
+#stage{
+  position:fixed;inset:0;margin:auto;
+  width:100vw;height:100vh;
+  max-width:calc(100vh * 9 / 16);
+  background:
+    radial-gradient(120% 70% at 50% 68%, rgba(232,163,61,.10) 0%, transparent 58%),
+    linear-gradient(180deg, #0B0E1A 0%, #131A2E 52%, #0B0E1A 100%);
+  overflow:hidden;
+}
+
+/* 影片層：畫面本身 */
+.vid{
+  position:absolute;inset:0;width:100%;height:100%;
+  object-fit:cover;opacity:0;transition:opacity .6s ease;
+  pointer-events:none;z-index:1;
+}
+.vid.on{opacity:1}
+/* 硬切模式：暫時關閉淡入淡出，用於 v3 → v4 的直接轉換 */
+
+/* 影片缺席時的提示（不是裝飾，是除錯用） */
+#missing{
+  position:absolute;inset:0;display:none;z-index:2;
+  place-content:center;text-align:center;
+  font-family:var(--sans);font-size:12.5px;line-height:1.9;color:#6B7A99;
+  padding:0 26px;background:var(--sumi);
+}
+#missing.on{display:grid}
+#missing .inner{max-width:100%}
+#missing code{
+  display:inline-block;color:var(--kin);font-size:11.5px;
+  word-break:break-all;max-width:100%;
+}
+#missing .bad{color:#E58B7B}
+
+/* ═══ 透明熱區＝按鈕（位置由 JS 依 HOTSPOTS 設定）═══
+   ⚠️ 設計重點：水晶球本身就在發金光，若提示也用「靜態金色光暈」
+      會直接融進背景而看不見。因此改用「向外擴散的漣漪環」——
+      它會移動、會擴張，與影片的靜止光暈是不同的視覺語言，
+      即使疊在發光球體上也一眼可辨。 */
+.hot{
+  position:absolute;border-radius:50%;cursor:pointer;z-index:6;
+  transform:translate(-50%,-50%);
+  background:transparent;padding:0;
+  /* 常駐的細環，界定可點範圍 */
+  border:1.5px solid rgba(255,226,150,.45);
+  box-shadow:0 0 22px rgba(255,200,110,.28),
+             inset 0 0 30px rgba(255,210,120,.14);
+  animation:hotring 2.6s ease-in-out infinite;
+  transition:opacity .4s ease, border-color .3s ease;
+}
+/* 兩道漣漪，錯開時間形成連續往外推的節奏 */
+.hot::before,.hot::after{
+  content:"";position:absolute;inset:-2px;border-radius:50%;
+  border:2px solid rgba(255,224,150,.85);
+  animation:ripple 2.6s cubic-bezier(.22,.7,.35,1) infinite;
+  pointer-events:none;
+}
+.hot::after{animation-delay:1.3s}
+
+@keyframes ripple{
+  0%   {transform:scale(1);   opacity:.85; border-width:2.5px}
+  70%  {opacity:.16; border-width:1px}
+  100% {transform:scale(1.55);opacity:0;   border-width:.5px}
+}
+@keyframes hotring{
+  0%,100%{border-color:rgba(255,226,150,.4);
+          box-shadow:0 0 20px rgba(255,200,110,.24),
+                     inset 0 0 26px rgba(255,210,120,.12)}
+  50%    {border-color:rgba(255,238,190,.8);
+          box-shadow:0 0 40px rgba(255,205,120,.5),
+                     inset 0 0 44px rgba(255,215,130,.22)}
+}
+
+/* 資料填妥、可送出：節奏加快、亮度提高，形成催促感 */
+.hot.armed{
+  border-color:rgba(255,240,200,.85);
+  animation:hotring 1.35s ease-in-out infinite;
+}
+.hot.armed::before,.hot.armed::after{
+  animation-duration:1.35s;
+  border-color:rgba(255,238,180,1);
+}
+.hot.armed::after{animation-delay:.68s}
+
+/* 尚未填妥：轉為靜態暗環，明確表示「還不能按」 */
+.hot.idle{
+  opacity:.3;pointer-events:none;
+  animation:none;border-color:rgba(255,226,150,.3);
+  box-shadow:none;
+}
+.hot.idle::before,.hot.idle::after{animation:none;opacity:0}
+
+/* 按下時的回饋 */
+.hot:active{transform:translate(-50%,-50%) scale(.95)}
+.hot:focus-visible{outline:2px solid var(--kin);outline-offset:8px}
+
+/* 校準模式 */
+body.calib .hot{background:rgba(232,163,61,.22);border:1px dashed var(--kin)}
+body.calib .hot::before{
+  content:attr(data-label);position:absolute;top:50%;left:50%;
+  transform:translate(-50%,-50%);font-size:11px;color:#fff;white-space:nowrap;
+  animation:none;border:0;inset:auto;
+}
+body.calib .hot::after{animation:none;opacity:0}
+
+/* 內容層 */
+.panel{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  opacity:0;pointer-events:none;transition:opacity .5s ease;
+  padding:0 28px;z-index:3;
+}
+.panel.on{opacity:1}
+/* ⚠️ 面板預設不吃點擊，否則整片會蓋住水晶球熱區。
+   例外：實際需要互動的元件必須逐一開啟，
+   漏掉任何一種就會出現「畫面看得到但點不動」的狀況。 */
+.panel input,
+.panel button,
+.panel select,
+.panel textarea{pointer-events:auto}
+
+/* 問答階段不顯示水晶球（setHots 已隱藏），
+   整個面板可安全接收點擊，選項邊緣也才好按。 */
+#pQuiz.on{pointer-events:auto}
+
+/* 初始畫面標題：置於上方，不遮擋水晶球 */
+.titlebox{
+  position:absolute;left:0;right:0;top:11%;text-align:center;
+  animation:fadein 1.6s ease both;
+}
+.titlebox h1{
+  font-family:var(--serif);font-weight:700;
+  font-size:31px;letter-spacing:.34em;
+  text-indent:.34em;               /* 補回字距造成的右偏 */
+  color:var(--hakuji);
+  text-shadow:0 2px 22px rgba(0,0,0,.95),0 0 44px rgba(232,163,61,.28);
+}
+.titlebox p{
+  margin-top:15px;font-size:11.5px;letter-spacing:.24em;
+  text-indent:.24em;
+  color:rgba(240,235,224,.62);
+  text-shadow:0 2px 14px rgba(0,0,0,.95);
+}
+
+.hint{
+  position:absolute;left:0;right:0;text-align:center;
+  font-family:var(--serif);font-size:15px;font-weight:500;
+  letter-spacing:.34em;text-indent:.34em;
+  color:rgba(255,240,210,.9);
+  text-shadow:0 2px 14px rgba(0,0,0,.95),0 0 26px rgba(232,163,61,.55);
+  /* 與熱區漣漪同為 2.6 秒週期，兩者呼吸一致，引導感更整齊 */
+  animation:fadein 1.2s ease both, hintpulse 2.6s ease-in-out infinite;
+}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+/* 較小、較低調的次要提示（例如歡迎文字下方的補充說明），
+   只是單純淡入，不跟著呼吸動畫閃爍，避免搶了主要提示的注意力 */
+.hint.sub{
+  font-size:10px;font-weight:400;letter-spacing:.26em;text-indent:.26em;
+  color:rgba(240,235,224,.55);
+  text-shadow:0 2px 10px rgba(0,0,0,.9);
+  animation:fadein 1.4s ease both;
+}
+/* 尚未填妥生日：提示轉為靜態暗字，與暗下的熱區一致 */
+.hint.waiting{
+  animation:fadein 1.2s ease both;
+  opacity:.4;color:rgba(240,235,224,.7);
+  text-shadow:0 2px 12px rgba(0,0,0,.9);
+}
+@keyframes hintpulse{
+  0%,100%{opacity:.62;text-shadow:0 2px 14px rgba(0,0,0,.95),
+                                  0 0 20px rgba(232,163,61,.35)}
+  50%    {opacity:1;  text-shadow:0 2px 14px rgba(0,0,0,.95),
+                                  0 0 34px rgba(232,163,61,.75)}
+}
+
+/* 生日輸入 */
+.ask{
+  position:absolute;left:28px;right:28px;
+  text-align:center;
+}
+.ask h2{
+  font-family:var(--serif);font-weight:700;font-size:19px;
+  letter-spacing:.18em;margin-bottom:22px;
+  text-shadow:0 2px 16px rgba(0,0,0,.95);
+}
+/* 年／月／日三個下拉選單並排 */
+.ask .bdsel{display:flex;gap:8px}
+.ask .bdsel select{
+  flex:1;min-width:0;padding:15px 4px;font-size:17px;text-align:center;
+  text-align-last:center;font-family:var(--sans);letter-spacing:.04em;
+  color:var(--hakuji);background:rgba(11,14,26,.62);
+  border:0;border-bottom:1px solid rgba(201,162,39,.5);
+  border-radius:4px 4px 0 0;backdrop-filter:blur(6px);
+}
+.ask .bdsel select:focus{outline:none;border-bottom-color:var(--kin)}
+/* 出生時間：選填，視覺上要比必填的年/月/日輕，
+   避免使用者誤以為這是必填欄位而卡住。 */
+.ask .bdtime{margin-top:16px}
+.ask .bdtime-k{
+  font-size:10px;letter-spacing:.2em;text-indent:.2em;
+  color:rgba(240,235,224,.5);margin-bottom:8px;
+}
+.ask .bdsel-time select{font-size:15px;padding:11px 4px;opacity:.85}
+.ask .bdsel-time select:disabled{opacity:.35}
+.ask .bdtime-skip{
+  display:flex;align-items:center;gap:7px;
+  width:fit-content;margin:10px auto 0;
+  font-size:11px;letter-spacing:.05em;
+  color:rgba(240,235,224,.85);cursor:pointer;
+  background:rgba(201,162,39,.14);
+  border:1px solid rgba(201,162,39,.32);
+  border-radius:20px;
+  padding:7px 14px;
+}
+.ask .bdtime-skip input{width:14px;height:14px;accent-color:var(--kin)}
+.ask .err{
+  min-height:20px;margin-top:10px;font-size:12.5px;color:#E58B7B;
+  text-shadow:0 1px 8px #000;
+}
+
+/* 揭曉數字 */
+/* 揭曉的數字：位置由 JS 對齊 HOTSPOTS 的水晶球中心
+   使用 Reggae One（SIL OFL）；載入失敗時退回 Dela Gothic One 或系統極粗字，
+   並以金色漸層填色＋多層光暈確保「魔法感」不依賴字型本身。 */
+#num{
+  position:absolute;text-align:center;
+  transform:translate(-50%,-50%) scale(.72);
+  opacity:0;
+  /* 放慢漸現速度，讓數字看起來是「慢慢浮出來」而不是瞬間跳出 */
+  transition:opacity 1.8s ease,transform 2s cubic-bezier(.16,.9,.28,1);
+}
+#num.on{
+  opacity:1;transform:translate(-50%,-50%) scale(1);
+  animation:magicpulse 3.4s ease-in-out 1.2s infinite;
+}
+/* 「你的生命靈數」小標，置於數字上方 */
+#num .lead{
+  display:block;
+  font-family:var(--sans);font-size:13px;font-weight:500;
+  letter-spacing:.42em;text-indent:.42em;
+  color:#FFF3D6;
+  text-shadow:0 0 10px rgba(0,0,0,.95),0 0 22px rgba(0,0,0,.85),
+              0 0 34px rgba(232,163,61,.9);
+  margin-bottom:10px;
+}
+/* 數字本體：實色高對比＋深色描邊，避免在發光球體上被吃掉 */
+#num .digit{
+  display:block;
+  font-family:var(--magic);font-size:112px;font-weight:900;line-height:.92;
+  letter-spacing:.01em;
+  color:#FFFDF5;
+  -webkit-text-stroke:2px rgba(58,38,8,.55);
+  paint-order:stroke fill;
+  text-shadow:
+     0 0 4px rgba(52,32,4,.9),
+     0 0 14px rgba(255,214,140,1),
+     0 0 34px rgba(255,180,70,.95),
+     0 0 70px rgba(232,163,61,.85),
+     0 0 120px rgba(201,162,39,.6);
+}
+@keyframes magicpulse{
+  0%,100%{filter:drop-shadow(0 0 10px rgba(255,225,160,.55))}
+  50%    {filter:drop-shadow(0 0 26px rgba(255,235,185,.9))}
+}
+
+/* 水晶球持續發光：v2 播完停在最後一幀後，
+   在偵測到的球體位置（約 48%,49%）疊一層柔和脈動光暈，
+   填補三題問答期間「畫面已經播完但使用者還沒答完」的空白。
+   純 CSS 動畫，不依賴影片本身，時間拖多久都不會有接縫或重播感。 */
+.ballglow{
+  position:absolute;left:48%;top:49%;
+  width:26%;aspect-ratio:1;border-radius:50%;
+  transform:translate(-50%,-50%) scale(.85);
+  background:radial-gradient(circle,
+    rgba(255,238,190,.55) 0%, rgba(255,220,140,.28) 35%, rgba(255,200,110,0) 70%);
+  opacity:0;pointer-events:none;z-index:2;
+  transition:opacity .8s ease;
+}
+.ballglow.on{
+  opacity:1;
+  animation:ballglowpulse 2.4s ease-in-out infinite;
+}
+@keyframes ballglowpulse{
+  0%,100%{filter:drop-shadow(0 0 14px rgba(255,225,160,.5)) brightness(1);
+          transform:translate(-50%,-50%) scale(.85)}
+  50%    {filter:drop-shadow(0 0 30px rgba(255,235,185,.85)) brightness(1.15);
+          transform:translate(-50%,-50%) scale(.95)}
+}
+
+/* 結果頁 */
+#result{
+  position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;z-index:4;
+  padding:82px 26px 60px;
+  background:linear-gradient(180deg,rgba(11,14,26,.42) 0%,rgba(11,14,26,.88) 26%,rgba(11,14,26,.97) 100%);
+  opacity:0;pointer-events:none;transition:opacity .7s ease;
+}
+#result.on{opacity:1;pointer-events:auto}
+.crown{text-align:center;margin-bottom:34px}
+.crown .lbl{font-size:12.5px;letter-spacing:.44em;text-indent:.44em;color:var(--kin);margin-bottom:16px}
+.crown .big{
+  font-family:var(--magic);font-size:76px;line-height:1;font-weight:900;
+  color:#FFF3D6;
+  text-shadow:0 0 12px rgba(232,163,61,.6),0 0 34px rgba(201,162,39,.45);
+}
+.crown .ttl{font-family:var(--serif);font-weight:700;font-size:25px;letter-spacing:.18em;text-indent:.18em;margin-top:16px}
+.crown .sub{font-size:13.5px;color:rgba(240,235,224,.66);margin-top:11px;letter-spacing:.1em}
+
+.sec{margin-bottom:30px}
+.sec h3{
+  font-family:var(--serif);font-size:13px;letter-spacing:.34em;
+  color:var(--kin);padding-bottom:9px;margin-bottom:14px;
+  border-bottom:1px solid rgba(201,162,39,.24);
+}
+.sec p{font-size:14px;line-height:2;color:rgba(240,235,224,.9);margin-bottom:11px}
+.sec p.dim{color:rgba(240,235,224,.62);font-size:13px}
+
+/* 內外組合：雙欄對照 */
+.io{display:flex;gap:11px;align-items:stretch;margin-bottom:15px}
+.io .col{
+  flex:1;background:rgba(22,35,63,.5);border:1px solid rgba(201,162,39,.2);
+  border-radius:5px;padding:15px 13px;text-align:center;
+}
+.io .col .k{font-size:12px;letter-spacing:.3em;color:var(--kin);margin-bottom:10px}
+.io .col .n{font-family:var(--serif);font-size:38px;line-height:1}
+.io .col .t{font-size:12.5px;margin-top:7px;color:rgba(240,235,224,.86)}
+.io .gapbox{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:0 3px;font-size:10px;color:rgba(240,235,224,.5);letter-spacing:.1em;
+}
+.io .gapbox b{font-family:var(--serif);font-size:19px;color:var(--kin);font-weight:500}
+
+/* 五行雷達 */
+#radar{display:block;margin:0 auto 12px}
+.legend{display:flex;justify-content:center;gap:13px;flex-wrap:wrap;font-size:11px;color:rgba(240,235,224,.66)}
+.legend i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;vertical-align:middle}
+
+.tease{
+  margin-top:8px;padding:17px 15px;text-align:center;
+  border:1px solid rgba(201,162,39,.3);border-radius:5px;
+  background:rgba(201,162,39,.05);
+}
+.tease p{font-size:13px;line-height:1.95;color:rgba(240,235,224,.82);margin:0}
+
+/* ═══ 魔法書 ═══ */
+#book{
+  position:absolute;inset:0;z-index:4;
+  display:flex;flex-direction:column;
+  opacity:0;pointer-events:none;transition:opacity .7s ease;
+  background:linear-gradient(180deg,rgba(11,14,26,.34) 0%,rgba(11,14,26,.88) 22%,rgba(11,14,26,.97) 100%);
+}
+#book.on{opacity:1;pointer-events:auto}
+
+/* 數字徽章 */
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px}
+.chip{
+  min-width:38px;padding:9px 12px;text-align:center;
+  font-family:var(--serif);font-size:19px;line-height:1;
+  border:1px solid rgba(201,162,39,.45);border-radius:4px;
+  background:rgba(201,162,39,.09);color:var(--hakuji);
+}
+.chip.bad{border-color:rgba(229,139,123,.45);background:rgba(229,139,123,.08)}
+.chip.miss{border-style:dashed;opacity:.75}
+
+/* ═══ 八星磁場 ═══ */
+.pairs{display:flex;flex-wrap:wrap;gap:7px;margin:6px 0 16px}
+.pr{
+  padding:9px 10px;border-radius:5px;text-align:center;min-width:56px;
+  border:1px solid rgba(201,162,39,.26);background:rgba(22,35,63,.44);
+}
+.pr b{display:block;font-family:var(--serif);font-size:17px;line-height:1.2;color:var(--hakuji)}
+.pr span{display:block;font-size:10.5px;margin-top:4px;letter-spacing:.06em}
+.pr.good{border-color:rgba(127,185,138,.42);background:rgba(127,185,138,.09)}
+.pr.good span{color:#8FC79A}
+.pr.bad{border-color:rgba(229,139,123,.42);background:rgba(229,139,123,.09)}
+.pr.bad span{color:#E58B7B}
+.pr.mid span{color:rgba(240,235,224,.6)}
+
+/* 吉凶比例條 */
+.ratio{height:9px;border-radius:5px;overflow:hidden;display:flex;margin:10px 0 8px;
+  background:rgba(240,235,224,.09)}
+.ratio i{display:block;height:100%}
+.ratio .g{background:linear-gradient(90deg,#6FA97C,#8FC79A)}
+.ratio .b{background:linear-gradient(90deg,#C4705F,#E58B7B)}
+.ratiotxt{display:flex;justify-content:space-between;font-size:11.5px;
+  color:rgba(240,235,224,.6);margin-bottom:16px}
+
+/* 化解卡 */
+.res{
+  border-left:2px solid;padding:14px 15px;border-radius:0 5px 5px 0;margin-bottom:12px;
+  background:rgba(22,35,63,.42);
+}
+.res.ok{border-color:#7FB98A}
+.res.no{border-color:#E58B7B}
+.res .h{font-family:var(--serif);font-size:15px;margin-bottom:8px}
+.res.ok .h{color:#8FC79A}
+.res.no .h{color:#E58B7B}
+.res p{font-size:13px;line-height:1.9;margin:0}
+
+/* 交叉解讀 */
+.cross{
+  border:1px solid rgba(201,162,39,.24);border-radius:6px;
+  padding:15px 15px 13px;margin-bottom:13px;
+  background:linear-gradient(180deg,rgba(201,162,39,.06),transparent);
+}
+.cross .h{font-family:var(--serif);font-size:15px;color:var(--kin);margin-bottom:8px}
+.cross p{font-size:13.5px;line-height:1.95;margin:0}
+
+/* 最關鍵的缺數：加重描邊 */
+.chip.key{
+  border-color:var(--kin);border-style:solid;opacity:1;
+  background:rgba(201,162,39,.2);
+  box-shadow:0 0 20px rgba(201,162,39,.28);
+}
+
+/* 優缺點雙欄 */
+.pc{display:flex;gap:10px;margin-bottom:6px}
+.pc>div{flex:1;background:rgba(22,35,63,.42);border-radius:5px;padding:13px 12px}
+.pc .k{font-size:12.5px;letter-spacing:.26em;margin-bottom:11px;font-weight:500}
+.pc .good .k{color:#7FB98A}
+.pc .bad .k{color:#E58B7B}
+.pc li{list-style:none;font-size:12.5px;line-height:1.8;color:rgba(240,235,224,.86);
+  padding-left:11px;position:relative;margin-bottom:5px}
+.pc li::before{content:"·";position:absolute;left:0;color:var(--kin)}
+
+/* 星等 */
+.stars{font-size:19px;letter-spacing:.22em;color:var(--kin);margin-bottom:9px}
+
+/* 下一步按鈕：結果頁與銷售頁共用 */
+.cta{
+  position:relative;overflow:hidden;
+  display:block;width:100%;margin:26px 0 0;
+  padding:18px 0;font-family:var(--serif);font-weight:700;
+  font-size:16px;letter-spacing:.3em;text-indent:.3em;
+  color:#1A1204;
+  background:linear-gradient(180deg,#F2D877 0%,#E0B94A 45%,#C9A227 100%);
+  border:0;border-radius:5px;cursor:pointer;
+  box-shadow:0 6px 26px rgba(201,162,39,.34),
+             0 0 0 1px rgba(255,236,170,.4) inset;
+  animation:ctaglow 2.4s ease-in-out infinite;
+  transition:transform .18s ease;
+}
+/* 斜向光掃：每隔數秒掠過一次，讓按鈕像有金屬反光 */
+.cta::after{
+  content:"";position:absolute;top:-60%;left:-70%;
+  width:45%;height:220%;
+  background:linear-gradient(100deg,
+    transparent 0%, rgba(255,255,255,.1) 35%,
+    rgba(255,255,255,.62) 50%,
+    rgba(255,255,255,.1) 65%, transparent 100%);
+  transform:rotate(16deg);
+  animation:ctasweep 3.6s ease-in-out infinite;
+  pointer-events:none;
+}
+@keyframes ctaglow{
+  0%,100%{box-shadow:0 6px 24px rgba(201,162,39,.3),
+                     0 0 0 1px rgba(255,236,170,.35) inset}
+  50%    {box-shadow:0 8px 40px rgba(232,180,70,.62),
+                     0 0 0 1px rgba(255,246,200,.6) inset}
+}
+@keyframes ctasweep{
+  0%,62%{left:-70%}
+  92%,100%{left:130%}
+}
+.cta:active{transform:scale(.98)}
+.cta:focus-visible{outline:2px solid var(--hakuji);outline-offset:3px}
+
+.backlink{
+  display:block;width:100%;margin:15px 0 0;padding:11px 0;
+  background:none;border:0;cursor:pointer;
+  font-family:var(--sans);font-size:12.5px;letter-spacing:.18em;
+  color:rgba(240,235,224,.5);text-decoration:underline;
+  text-underline-offset:4px;
+}
+.backlink:active{color:rgba(240,235,224,.8)}
+
+/* ═══ 數字檢測工具（位於報告最後一頁）═══ */
+/* 收尾禮物區塊 */
+.gift{
+  margin:20px 0 22px;padding:20px 18px;border-radius:6px;
+  border:1px solid rgba(201,162,39,.34);
+  background:linear-gradient(180deg,rgba(201,162,39,.1),rgba(201,162,39,.02));
+  text-align:center;
+}
+.gift .gk{
+  font-family:var(--serif);font-size:16px;letter-spacing:.34em;text-indent:.34em;
+  color:var(--kin);margin-bottom:11px;
+}
+.gift p{font-size:13px;line-height:1.95;color:rgba(240,235,224,.8);margin:0}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:20px}
+.tab{
+  flex:1 1 auto;padding:10px 4px;font-size:12.5px;text-align:center;cursor:pointer;
+  border:1px solid rgba(201,162,39,.24);border-radius:4px;
+  background:transparent;color:rgba(240,235,224,.62);
+}
+.tab.on{background:rgba(201,162,39,.16);border-color:var(--kin);color:var(--hakuji)}
+#toolIn{
+  width:100%;padding:15px 12px;font-size:17px;text-align:center;letter-spacing:.12em;
+  color:var(--hakuji);background:rgba(22,35,63,.5);
+  border:0;border-bottom:1px solid rgba(201,162,39,.5);border-radius:4px 4px 0 0;
+  font-family:var(--sans);
+}
+#toolIn:focus{outline:none;border-bottom-color:var(--kin)}
+.toolhint{font-size:11.5px;color:rgba(240,235,224,.45);margin-top:9px;text-align:center}
+#toolOut{margin-top:22px}
+#toolGo{margin-top:16px}
+.bigscore{
+  text-align:center;font-family:var(--serif);font-size:58px;line-height:1;
+  margin-bottom:6px;
+}
+.verdict{text-align:center;font-size:13.5px;letter-spacing:.16em;margin-bottom:20px}
+
+/* 銷售頁 */
+#sales{
+  position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;z-index:5;
+  padding:64px 26px 56px;
+  background:linear-gradient(180deg,rgba(11,14,26,.9) 0%,rgba(11,14,26,.97) 30%,#0B0E1A 100%);
+  opacity:0;pointer-events:none;transition:opacity .55s ease;
+}
+#sales.on{opacity:1;pointer-events:auto}
+.salesbox .lbl{
+  text-align:center;font-size:11px;letter-spacing:.5em;
+  text-indent:.5em;color:var(--kin);margin-bottom:14px;
+}
+.salesbox h2{
+  text-align:center;font-family:var(--serif);font-weight:700;
+  font-size:23px;letter-spacing:.14em;margin-bottom:28px;
+}
+.items{list-style:none;margin-bottom:8px}
+.items li{
+  position:relative;padding:13px 0 13px 24px;font-size:13.5px;line-height:1.75;
+  color:rgba(240,235,224,.88);
+  border-bottom:1px solid rgba(201,162,39,.14);
+}
+.items li::before{
+  content:"";position:absolute;left:4px;top:20px;
+  width:6px;height:6px;border-radius:50%;background:var(--kin);
+}
+
+@media(prefers-reduced-motion:reduce){
+  *{animation-duration:.01ms !important;transition-duration:.01ms !important}
+}
+
+/* ═══ 背景音樂開關 ═══ */
+#mute{
+  position:absolute;top:calc(14px + env(safe-area-inset-top));left:14px;z-index:7;
+  width:34px;height:34px;display:none;align-items:center;justify-content:center;
+  border-radius:50%;cursor:pointer;
+  border:1px solid rgba(201,162,39,.28);
+  background:rgba(11,14,26,.5);backdrop-filter:blur(6px);
+  color:rgba(240,235,224,.72);
+  transition:opacity .2s ease,transform .15s ease;
+}
+#mute:active{transform:scale(.9)}
+#mute .slash{opacity:0;transition:opacity .2s ease}
+#mute.off{color:rgba(240,235,224,.4)}
+#mute.off .wave{opacity:0}
+#mute.off .slash{opacity:1}
+#mute:focus-visible{outline:2px solid var(--kin);outline-offset:3px}
+
+/* ═══ 免費版收尾：解鎖預告 ═══ */
+.locklist{margin:20px 0 4px}
+.locklist .li{
+  display:flex;gap:13px;align-items:flex-start;
+  padding:15px 0;border-bottom:1px solid rgba(201,162,39,.14);
+}
+.locklist .q2{
+  flex:0 0 auto;width:28px;height:28px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  font-family:var(--serif);font-size:16px;color:var(--kin);
+  border:1px solid rgba(201,162,39,.4);background:rgba(201,162,39,.08);
+}
+.locklist b{font-size:14.5px;color:var(--hakuji);line-height:1.6}
+.locklist i{font-size:12.5px;color:rgba(240,235,224,.55);font-style:normal;line-height:1.7}
+.bignum{
+  text-align:center;margin:24px 0 6px;padding:20px;
+  border:1px solid rgba(201,162,39,.3);border-radius:8px;
+  background:radial-gradient(120% 100% at 50% 0,rgba(201,162,39,.12),transparent);
+}
+.bignum b{
+  display:block;font-family:var(--serif);font-size:52px;line-height:1;
+  color:var(--kin);text-shadow:0 0 30px rgba(201,162,39,.4);
+}
+.bignum span{display:block;font-size:12.5px;color:rgba(240,235,224,.7);margin-top:8px;letter-spacing:.1em}
+
+/* ═══ 銷售頁 ═══ */
+.salesbox .pitch{
+  font-size:14.5px;line-height:2;text-align:center;
+  color:rgba(240,235,224,.9);margin:6px 0 24px;
+}
+.sellrow{
+  display:flex;gap:12px;align-items:flex-start;
+  padding:15px 14px;margin-bottom:9px;border-radius:6px;
+  background:rgba(22,35,63,.4);
+}
+.sellrow>span{flex:0 0 auto;color:var(--kin);font-size:13px;margin-top:2px}
+.sellrow b{color:var(--kin);margin-right:6px}
+.sellrow div{font-size:13px;line-height:1.85;color:rgba(240,235,224,.86)}
+.sellrow.highlight{
+  background:linear-gradient(180deg,rgba(201,162,39,.14),rgba(201,162,39,.04));
+  border:1px solid rgba(201,162,39,.34);
+}
+.sellrow.highlight>span{color:#E0B94A}
+.totalbox{
+  text-align:center;margin:22px 0;padding:18px;
+  border-top:1px solid rgba(201,162,39,.2);
+  border-bottom:1px solid rgba(201,162,39,.2);
+}
+.totalbox b{
+  font-family:var(--serif);font-size:46px;line-height:1;color:var(--kin);
+  text-shadow:0 0 26px rgba(201,162,39,.36);
+}
+.totalbox span{display:block;font-size:12.5px;color:rgba(240,235,224,.66);margin-top:7px;letter-spacing:.1em}
+.guarantee{
+  font-size:13px;line-height:1.95;text-align:center;
+  color:rgba(240,235,224,.72);margin:0 0 20px;
+}
+
+/* ═══ 隱藏捲軸 ═══
+   捲軸在窄版直式畫面上會壓到文字右緣，且與整體視覺不搭。
+   以下只隱藏外觀，捲動、觸控慣性、鍵盤操作全部照常。 */
+.page,#book,#sales,#toolOut,.leaf{
+  scrollbar-width:none;        /* Firefox */
+  -ms-overflow-style:none;     /* 舊版 Edge／IE */
+}
+.page::-webkit-scrollbar,
+#book::-webkit-scrollbar,
+#sales::-webkit-scrollbar,
+#toolOut::-webkit-scrollbar,
+.leaf::-webkit-scrollbar{
+  width:0;height:0;display:none;   /* Chrome／Safari／新版 Edge */
+}
+
+/* 建議句：統一為小字＋左側標記，與內文明確區隔 */
+.page .tip{
+  font-size:12.5px;line-height:1.9;
+  color:rgba(240,235,224,.66);
+  padding:11px 13px;margin:8px 0 14px;
+  border-left:2px solid rgba(201,162,39,.45);
+  background:rgba(201,162,39,.05);border-radius:0 4px 4px 0;
+}
+.page .tip b{
+  display:inline-block;color:var(--kin);font-weight:500;
+  font-size:11.5px;letter-spacing:.18em;margin-right:8px;
+}
+
+/* 九年循環 */
+.cyc{display:flex;gap:5px;margin:12px 0 16px;flex-wrap:wrap;justify-content:center}
+.cy{
+  flex:1 1 auto;min-width:52px;padding:9px 4px;text-align:center;border-radius:5px;
+  border:1px solid rgba(201,162,39,.2);background:rgba(22,35,63,.4);
+}
+.cy b{display:block;font-family:var(--magic);font-size:17px;color:rgba(240,235,224,.7);line-height:1.2}
+.cy span{display:block;font-size:10.5px;margin-top:4px;color:rgba(240,235,224,.5)}
+.cy.now{
+  border-color:var(--kin);background:rgba(201,162,39,.18);
+  box-shadow:0 0 18px rgba(201,162,39,.3);
+}
+.cy.now b{color:var(--kin)}
+.cy.now span{color:rgba(240,235,224,.85)}
+
+/* ═══ 九宮格 ═══ */
+.ninegrid{display:block;margin:6px auto 10px;width:238px;height:238px;max-width:100%}
+.gmeta{
+  display:flex;justify-content:center;gap:26px;margin-bottom:14px;
+  font-size:12px;color:rgba(240,235,224,.62);letter-spacing:.08em;
+}
+.gmeta b{
+  font-family:var(--magic);font-size:19px;color:var(--kin);
+  margin-left:5px;vertical-align:-1px;
+}
+.lines{display:flex;flex-wrap:wrap;gap:7px;margin:6px 0 14px}
+.ln{
+  display:flex;align-items:center;gap:7px;
+  padding:8px 11px;border-radius:5px;
+  border:1px solid rgba(201,162,39,.34);
+  background:rgba(201,162,39,.09);font-size:12.5px;
+}
+.ln .no{font-family:var(--sans);font-size:11px;color:rgba(240,235,224,.5);letter-spacing:.04em}
+.ln b{color:var(--hakuji);font-weight:500}
+.ln i{font-style:normal;font-size:11px;color:var(--kin)}
+.ln.dim3{border-color:rgba(240,235,224,.14);background:transparent;opacity:.6}
+.ln.dim3 b{color:rgba(240,235,224,.66)}
+.ln.dim3 i{color:rgba(240,235,224,.4)}
+
+/* ═══ 大運 ═══ */
+.dyhero{
+  text-align:center;margin:14px 0 18px;padding:20px 16px;border-radius:8px;
+  border:1px solid rgba(201,162,39,.34);
+  background:radial-gradient(120% 100% at 50% 0,rgba(201,162,39,.14),transparent);
+}
+.dyage{font-size:12.5px;letter-spacing:.28em;color:rgba(240,235,224,.66)}
+.dyname{
+  font-family:var(--magic);font-size:30px;line-height:1.2;margin:9px 0 7px;
+  color:#FFF3D6;text-shadow:0 0 22px rgba(232,163,61,.5);
+}
+.dysub{font-size:11.5px;color:rgba(240,235,224,.55);letter-spacing:.06em}
+
+.dyev{
+  display:flex;gap:11px;align-items:flex-start;
+  padding:12px 13px;margin-bottom:8px;border-radius:5px;
+  background:rgba(22,35,63,.42);border-left:2px solid rgba(201,162,39,.45);
+}
+.dyev>span{
+  flex:0 0 auto;font-size:11px;letter-spacing:.14em;color:var(--kin);
+  padding:3px 8px;border:1px solid rgba(201,162,39,.4);border-radius:3px;
+}
+.dyev p{font-size:12.5px;line-height:1.85;margin:0;color:rgba(240,235,224,.86)}
+
+.dylist{margin:8px 0 16px}
+.dyrow{
+  padding:11px 12px;margin-bottom:6px;border-radius:5px;
+  border:1px solid rgba(201,162,39,.14);background:rgba(22,35,63,.3);
+}
+.dyrow.past{opacity:.45}
+.dyrow.now{
+  border-color:var(--kin);background:rgba(201,162,39,.14);
+  box-shadow:0 0 20px rgba(201,162,39,.22);
+}
+.dyr1{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}
+.dyr1 b{font-size:13px;color:var(--hakuji);font-weight:500}
+.dyr-name{font-family:var(--serif);font-size:14px;color:var(--kin)}
+.dyr1 i{font-style:normal;font-size:11px;color:rgba(240,235,224,.45)}
+.dyr2{font-size:11.5px;color:rgba(240,235,224,.5);margin-top:4px}
+.dyr3{margin-top:7px;display:flex;gap:5px;flex-wrap:wrap}
+.dytag{
+  font-size:10.5px;padding:2px 7px;border-radius:3px;
+  background:rgba(201,162,39,.14);color:rgba(240,235,224,.75);
+}
+
+/* ═══ 數字檢測頁 ═══ */
+/* 置頂的生日主體：不可更動，作為整頁的基準 */
+.tfix{
+  margin:2px 0 22px;padding:16px 15px;border-radius:8px;
+  border:1px solid rgba(201,162,39,.4);
+  background:linear-gradient(180deg,rgba(201,162,39,.13),rgba(201,162,39,.03));
+}
+.tfix-k{
+  font-size:10.5px;letter-spacing:.32em;text-indent:.32em;
+  color:var(--kin);text-align:center;margin-bottom:11px;
+}
+.tfix-b{text-align:center}
+.tfix-d{
+  font-family:var(--magic);font-size:22px;color:#FFF3D6;
+  letter-spacing:.04em;margin-bottom:9px;
+}
+.tfix-n{display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-size:11.5px;color:rgba(240,235,224,.6)}
+.tfix-n b{font-family:var(--magic);font-size:16px;color:var(--kin);margin-left:4px}
+.tfix-p{
+  font-size:12.5px;line-height:1.85;margin:13px 0 0;
+  padding-top:12px;border-top:1px solid rgba(201,162,39,.2);
+  color:rgba(240,235,224,.8);
+}
+
+/* 說明步驟 */
+.tguide{margin:8px 0 18px}
+.tg{
+  display:flex;gap:11px;align-items:flex-start;
+  padding:10px 0;border-bottom:1px solid rgba(201,162,39,.1);
+}
+.tg>span{
+  flex:0 0 auto;width:22px;height:22px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  font-family:var(--magic);font-size:12px;color:var(--kin);
+  border:1px solid rgba(201,162,39,.4);background:rgba(201,162,39,.08);
+}
+.tg p{font-size:12.5px;line-height:1.8;margin:0;color:rgba(240,235,224,.82)}
+
+/* 可填項目的範例 */
+.texs{margin:8px 0 20px}
+.tex{
+  display:flex;gap:11px;align-items:flex-start;
+  padding:11px 0;border-bottom:1px solid rgba(201,162,39,.1);
+}
+.tex:last-child{border-bottom:0}
+.tex-l{
+  flex:0 0 auto;min-width:74px;text-align:center;
+  font-size:10.5px;letter-spacing:.08em;padding:4px 7px;border-radius:3px;
+  color:var(--kin);border:1px solid rgba(201,162,39,.34);
+  background:rgba(201,162,39,.08);line-height:1.5;
+}
+.tex-l em{
+  display:block;font-style:normal;font-size:9.5px;
+  color:rgba(240,235,224,.5);margin-top:2px;letter-spacing:0;
+}
+.tex b{display:block;font-size:13px;color:var(--hakuji);font-weight:500;line-height:1.6}
+.tex i{display:block;font-style:normal;font-size:11.5px;line-height:1.75;
+  color:rgba(240,235,224,.55);margin-top:3px}
+
+/* 自由填寫欄位：左名稱、右數字、可刪除 */
+.tform{margin:8px 0 4px}
+.trow{
+  display:flex;align-items:center;gap:7px;
+  padding:6px 0;
+}
+.tname{
+  flex:1 1 46%;min-width:0;padding:11px 10px;font-size:13.5px;
+  color:var(--hakuji);background:rgba(22,35,63,.55);
+  border:1px solid rgba(201,162,39,.22);border-radius:4px;font-family:var(--sans);
+}
+.tnum{
+  flex:1 1 40%;min-width:0;padding:11px 9px;font-size:15px;text-align:center;
+  letter-spacing:.06em;color:var(--hakuji);
+  background:rgba(22,35,63,.55);border:1px solid rgba(201,162,39,.22);
+  border-radius:4px;font-family:var(--sans);
+}
+.tname:focus,.tnum:focus{outline:none;border-color:var(--kin);background:rgba(22,35,63,.85)}
+.tname::placeholder,.tnum::placeholder{color:rgba(240,235,224,.3)}
+.tdel{
+  flex:0 0 auto;width:30px;height:30px;border-radius:50%;
+  background:transparent;border:1px solid rgba(240,235,224,.18);
+  color:rgba(240,235,224,.45);font-size:16px;line-height:1;cursor:pointer;
+}
+.tdel:active{background:rgba(229,139,123,.16);border-color:rgba(229,139,123,.5);color:#E58B7B}
+.taddbtn{
+  display:block;width:100%;margin-top:12px;padding:11px 0;
+  font-size:12.5px;letter-spacing:.12em;color:var(--kin);
+  background:transparent;border:1px dashed rgba(201,162,39,.4);
+  border-radius:5px;cursor:pointer;font-family:var(--sans);
+}
+.taddbtn:active{background:rgba(201,162,39,.08)}
+
+/* 隱私警語 */
+.tsafe{
+  display:flex;gap:12px;align-items:flex-start;
+  margin:18px 0 6px;padding:14px 14px;border-radius:6px;
+  border:1px solid rgba(127,185,138,.3);
+  background:rgba(127,185,138,.07);
+}
+.tsafe-i{
+  flex:0 0 auto;width:22px;height:22px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  color:#8FC79A;font-size:13px;
+  border:1px solid rgba(127,185,138,.45);
+}
+.tsafe p{font-size:12px;line-height:1.9;margin:0;color:rgba(240,235,224,.78)}
+.tsafe b{color:#8FC79A;letter-spacing:.1em}
+
+/* 逐項結果 */
+.tres{
+  padding:13px 13px 11px;margin-bottom:9px;border-radius:6px;
+  background:rgba(22,35,63,.42);border:1px solid rgba(201,162,39,.16);
+}
+.tres-h{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:9px}
+.tres-h b{font-size:14px;color:var(--hakuji);font-weight:500}
+.tres-h span{font-family:var(--magic);font-size:24px;line-height:1}
+
+/* 整體統計 */
+.tsum{margin:6px 0 16px;border:1px solid rgba(201,162,39,.24);border-radius:6px;overflow:hidden}
+.tsum-row{
+  display:flex;justify-content:space-between;align-items:center;
+  padding:11px 14px;font-size:12.5px;color:rgba(240,235,224,.66);
+  border-bottom:1px solid rgba(201,162,39,.12);
+}
+.tsum-row:last-child{border-bottom:0}
+.tsum-row b{color:var(--kin);font-size:14px}
+
+/* ═══ 關於／設定面板 ═══ */
+#aboutBtn{
+  position:absolute;top:calc(14px + env(safe-area-inset-top));right:14px;z-index:7;
+  width:34px;height:34px;display:flex;align-items:center;justify-content:center;
+  border-radius:50%;cursor:pointer;
+  border:1px solid rgba(201,162,39,.28);
+  background:rgba(11,14,26,.5);backdrop-filter:blur(6px);
+  color:rgba(240,235,224,.6);
+  transition:opacity .2s ease,transform .15s ease;
+}
+#aboutBtn:active{transform:scale(.9)}
+#aboutBtn:focus-visible{outline:2px solid var(--kin);outline-offset:3px}
+
+#about{
+  position:absolute;inset:0;z-index:20;
+  overflow-y:auto;-webkit-overflow-scrolling:touch;
+  background:rgba(6,8,14,.96);backdrop-filter:blur(10px);
+  opacity:0;pointer-events:none;transition:opacity .3s ease;
+  scrollbar-width:none;-ms-overflow-style:none;
+}
+#about::-webkit-scrollbar{width:0;display:none}
+#about.on{opacity:1;pointer-events:auto}
+
+.abox{padding:56px 26px calc(40px + env(safe-area-inset-bottom))}
+.aclose{
+  position:absolute;top:calc(14px + env(safe-area-inset-top));right:16px;
+  width:34px;height:34px;border-radius:50%;
+  background:transparent;border:1px solid rgba(240,235,224,.2);
+  color:rgba(240,235,224,.6);font-size:20px;line-height:1;cursor:pointer;
+}
+.aclose:active{background:rgba(240,235,224,.08)}
+.alogo{
+  font-family:var(--serif);font-size:22px;font-weight:700;
+  letter-spacing:.18em;text-indent:.18em;text-align:center;
+  color:var(--kin);
+}
+.aver{
+  text-align:center;font-size:11.5px;color:rgba(240,235,224,.4);
+  margin:7px 0 26px;letter-spacing:.1em;
+}
+.asec{
+  margin-bottom:24px;padding-bottom:20px;
+  border-bottom:1px solid rgba(201,162,39,.14);
+}
+.asec:last-of-type{border-bottom:0}
+.asec h4{
+  font-family:var(--serif);font-size:14px;font-weight:700;
+  letter-spacing:.2em;text-indent:.2em;color:var(--kin);margin-bottom:11px;
+}
+.asec p{font-size:12.5px;line-height:2;color:rgba(240,235,224,.78);margin-bottom:9px}
+.asec p:last-child{margin-bottom:0}
+.asec b{color:var(--hakuji)}
+.adim{font-size:11.5px;color:rgba(240,235,224,.45)}
+.abtn{
+  display:block;width:100%;margin:12px 0 9px;padding:12px 0;
+  font-family:var(--serif);font-size:13px;letter-spacing:.2em;text-indent:.2em;
+  color:var(--kin);background:rgba(201,162,39,.08);
+  border:1px solid rgba(201,162,39,.35);border-radius:5px;cursor:pointer;
+}
+.abtn:active{background:rgba(201,162,39,.18)}
+.alinks{display:flex;gap:10px;border-bottom:0}
+.alink{
+  flex:1;padding:11px 0;font-size:12.5px;letter-spacing:.1em;
+  color:rgba(240,235,224,.6);background:transparent;
+  border:1px solid rgba(240,235,224,.16);border-radius:5px;cursor:pointer;
+  font-family:var(--sans);
+}
+.alink:active{background:rgba(240,235,224,.06)}
+.acopy{
+  text-align:center;font-size:11px;color:rgba(240,235,224,.3);
+  margin-top:20px;letter-spacing:.06em;
+}
+
+/* ═══ 解鎖橫幅 ═══ */
+#unlockBar{
+  position:fixed;top:0;left:0;right:0;z-index:30;
+  text-align:center;padding:0;height:0;overflow:hidden;
+  font-family:var(--serif);font-size:11.5px;font-weight:700;
+  letter-spacing:.4em;text-indent:.4em;color:#1A1204;
+  background:linear-gradient(90deg,#C9A227,#F2D877 50%,#C9A227);
+  transition:height .5s cubic-bezier(.2,.8,.3,1),padding .5s ease;
+}
+#unlockBar.on{
+  height:auto;
+  padding:calc(7px + env(safe-area-inset-top)) 6px 7px;
+  animation:barshine 3s ease-in-out infinite;
+}
+@keyframes barshine{
+  0%,100%{box-shadow:0 2px 14px rgba(201,162,39,.35)}
+  50%    {box-shadow:0 3px 26px rgba(232,180,70,.7)}
+}
+/* ⚠️ 橫幅是全寬的固定元素（z-index 30），會蓋住音樂鈕與關於鈕。
+   橫幅出現時，這兩個按鈕與書頁內容都要一起下移，否則會被壓在底下。 */
+body.hasbar #mute,
+body.hasbar #aboutBtn{
+  top:calc(var(--bar-h) + 10px);
+  transition:top .45s cubic-bezier(.2,.8,.3,1);
+}
+body.hasbar #about .aclose{
+  top:calc(var(--bar-h) + 10px);
+}
+body.hasbar #about .abox{
+  padding-top:calc(var(--bar-h) + 56px);
+}
+/* 關於面板本身也要讓開，否則捲動時內容會被橫幅切掉 */
+body.hasbar #about{padding-top:var(--bar-h)}
+/* 橫幅出現後，書頁內容往下讓開 */
+#book.unlocked .leaf{padding-top:calc(var(--bar-h) + 52px)}
+
+/* ═══ 章節內的隱藏／解鎖段落 ═══ */
+.slot{
+  margin:20px 0 6px;padding:15px 15px 13px;border-radius:6px;
+  border:1px solid rgba(201,162,39,.28);
+  background:linear-gradient(180deg,rgba(201,162,39,.07),rgba(201,162,39,.02));
+}
+.slot-h{
+  display:flex;align-items:center;gap:9px;flex-wrap:wrap;
+  font-family:var(--serif);font-size:15px;font-weight:700;
+  color:var(--hakuji);margin-bottom:10px;
+}
+.slot-k{
+  flex:0 0 auto;font-family:var(--sans);font-size:10px;font-weight:400;
+  letter-spacing:.16em;padding:3px 7px;border-radius:3px;
+  color:#8FC79A;border:1px solid rgba(127,185,138,.45);
+  background:rgba(127,185,138,.1);
+}
+.slot-k.lockk{
+  color:var(--kin);border-color:rgba(201,162,39,.45);
+  background:rgba(201,162,39,.1);
+}
+.slot-t{
+  font-size:13px;line-height:1.95;color:rgba(240,235,224,.8);margin:0 0 12px;
+}
+/* 未解鎖時的模糊條，暗示下面還有內容 */
+.slot-blur{display:flex;flex-direction:column;gap:7px}
+.slot-blur span{
+  display:block;height:9px;border-radius:5px;
+  background:linear-gradient(90deg,rgba(240,235,224,.16),rgba(240,235,224,.05));
+  filter:blur(2.5px);
+}
+.slot-blur span:nth-child(2){width:88%}
+.slot-blur span:nth-child(3){width:64%}
+
+.slot.open{
+  border-color:rgba(127,185,138,.34);
+  background:linear-gradient(180deg,rgba(127,185,138,.07),transparent);
+}
+.slot.open p{font-size:13px;line-height:1.95}
+/* 解鎖後首次顯示的高亮，翻閱一輪後自然收起 */
+.slot.open.fresh{animation:slotpop 2.4s ease-out 3}
+@keyframes slotpop{
+  0%,100%{box-shadow:0 0 0 0 rgba(127,185,138,0)}
+  40%    {box-shadow:0 0 26px 2px rgba(127,185,138,.35)}
+}
+
+/* ═══ 三道題 ═══ */
+#pQuiz{justify-content:center;align-items:center;padding:0 28px}
+.quizbox{width:100%;max-width:340px;text-align:center;animation:fadein .5s ease both}
+.qstep{
+  font-size:11px;letter-spacing:.34em;text-indent:.34em;
+  color:rgba(240,235,224,.45);margin-bottom:12px;
+}
+.qdots{display:flex;justify-content:center;gap:7px;margin-bottom:26px}
+.qdots span{
+  width:26px;height:2px;border-radius:1px;background:rgba(240,235,224,.18);
+  transition:background .3s ease;
+}
+.qdots span.done{background:rgba(201,162,39,.55)}
+.qdots span.now{background:var(--kin);box-shadow:0 0 10px rgba(201,162,39,.7)}
+.qtitle{
+  font-family:var(--serif);font-size:20px;font-weight:700;
+  letter-spacing:.1em;line-height:1.7;color:var(--hakuji);
+  margin-bottom:26px;text-shadow:0 2px 16px rgba(0,0,0,.95);
+}
+.qopts{display:flex;flex-direction:column;gap:12px}
+.qopt{
+  width:100%;padding:18px 16px;cursor:pointer;text-align:center;
+  border:1px solid rgba(201,162,39,.35);border-radius:7px;
+  background:rgba(11,14,26,.62);backdrop-filter:blur(6px);
+  transition:transform .15s ease,border-color .2s ease,background .2s ease;
+}
+.qopt b{
+  display:block;font-family:var(--serif);font-size:18px;font-weight:700;
+  letter-spacing:.14em;color:var(--hakuji);
+}
+.qopt i{
+  display:block;font-style:normal;font-size:12px;line-height:1.7;
+  color:rgba(240,235,224,.55);margin-top:6px;
+}
+.qopt:active{transform:scale(.98)}
+.qopt.picked{
+  border-color:var(--kin);background:rgba(201,162,39,.2);
+  box-shadow:0 0 26px rgba(201,162,39,.4);
+}
+.qopt.picked b{color:var(--kin)}
+.qopt:focus-visible{outline:2px solid var(--kin);outline-offset:3px}
+
+/* 依關注面向決定的開場句 */
+.page .lead{
+  font-size:14px;line-height:2;color:var(--hakuji);
+  padding:13px 14px;margin-bottom:14px;border-radius:6px;
+  border-left:2px solid var(--kin);
+  background:linear-gradient(90deg,rgba(201,162,39,.1),transparent);
+}
+
+/* ═══════════════════════════════════════════════════════════
+   報告（單頁連續捲動）
+   已移除翻頁機制——左右滑動在手機上常被誤判成點擊，
+   輕觸畫面就退回上一頁，體驗很差。
+   ═══════════════════════════════════════════════════════════ */
+#book{
+  position:absolute;inset:0;z-index:4;
+  overflow-y:auto;-webkit-overflow-scrolling:touch;
+  padding:58px 26px calc(50px + env(safe-area-inset-bottom));
+  background:linear-gradient(180deg,rgba(11,14,26,.34) 0%,rgba(11,14,26,.9) 20%,rgba(11,14,26,.98) 100%);
+  opacity:0;pointer-events:none;transition:opacity .7s ease;
+  scrollbar-width:none;-ms-overflow-style:none;
+}
+#book::-webkit-scrollbar{width:0;height:0;display:none}
+#book.on{opacity:1;pointer-events:auto}
+#book.unlocked{padding-top:calc(var(--bar-h) + 52px)}
+
+/* 區塊 */
+.sec{margin-bottom:34px}
+.sec h3{
+  font-family:var(--serif);font-size:21px;font-weight:700;
+  letter-spacing:.16em;text-indent:.16em;color:var(--kin);line-height:1.5;
+  padding-bottom:13px;margin-bottom:18px;
+  border-bottom:1px solid rgba(201,162,39,.3);
+  text-shadow:0 0 26px rgba(201,162,39,.26);
+}
+.sec p{font-size:14px;line-height:2.05;color:rgba(240,235,224,.9);margin-bottom:13px}
+.sec p.dim{color:rgba(240,235,224,.6);font-size:13px}
+.sec .q{
+  font-family:var(--serif);font-size:17px;font-weight:700;color:var(--hakuji);
+  margin:26px 0 11px;letter-spacing:.06em;padding-left:11px;position:relative;
+}
+.sec .q::before{
+  content:"";position:absolute;left:0;top:.32em;bottom:.32em;
+  width:2px;background:var(--kin);border-radius:1px;
+}
+.sec .tip{
+  font-size:12.5px;line-height:1.9;color:rgba(240,235,224,.66);
+  padding:11px 13px;margin:8px 0 14px;
+  border-left:2px solid rgba(201,162,39,.45);
+  background:rgba(201,162,39,.05);border-radius:0 4px 4px 0;
+}
+.sec .tip b{
+  display:inline-block;color:var(--kin);font-weight:500;
+  font-size:11.5px;letter-spacing:.18em;margin-right:8px;
+}
+
+/* 上鎖區塊 */
+.sec.locked h3{color:rgba(240,235,224,.5);border-bottom-color:rgba(240,235,224,.14)}
+.tz{font-size:13.5px;line-height:2;color:rgba(240,235,224,.72);margin-bottom:14px}
+.blur{display:flex;flex-direction:column;gap:8px}
+.blur span{
+  display:block;height:10px;border-radius:5px;
+  background:linear-gradient(90deg,rgba(240,235,224,.15),rgba(240,235,224,.04));
+  filter:blur(3px);
+}
+.blur span:nth-child(2){width:86%}
+.blur span:nth-child(3){width:62%}
+.sec.open.fresh{animation:secpop 2.4s ease-out 2}
+@keyframes secpop{
+  0%,100%{box-shadow:0 0 0 0 rgba(127,185,138,0)}
+  40%    {box-shadow:0 0 30px 3px rgba(127,185,138,.28)}
+}
+
+/* ═══ 付費牆 ═══ */
+.wall{
+  margin:8px 0 38px;padding:26px 20px 24px;border-radius:10px;
+  border:1px solid rgba(201,162,39,.45);
+  background:
+    radial-gradient(130% 90% at 50% 0,rgba(201,162,39,.18),transparent 62%),
+    linear-gradient(180deg,rgba(22,35,63,.7),rgba(11,14,26,.9));
+  box-shadow:0 10px 44px rgba(0,0,0,.5),0 0 0 1px rgba(255,236,170,.08) inset;
+}
+.wall.foot{margin-top:28px;padding-top:22px}
+.foot-n{
+  text-align:center;font-size:13px;line-height:1.9;
+  color:rgba(240,235,224,.72);margin:0 0 18px;
+}
+.wall-k{
+  text-align:center;font-size:10.5px;letter-spacing:.44em;text-indent:.44em;
+  color:var(--kin);margin-bottom:14px;
+}
+.wall-h{
+  text-align:center;font-family:var(--serif);font-size:21px;font-weight:700;
+  letter-spacing:.1em;line-height:1.6;color:var(--hakuji);margin-bottom:20px;
+  text-shadow:0 0 26px rgba(232,163,61,.3);
+}
+.wall-brief{
+  text-align:center;font-size:13px;line-height:1.85;
+  color:rgba(240,235,224,.78);margin-bottom:22px;
+}
+
+/* 價格 */
+.price{
+  text-align:center;margin:4px 0 18px;padding:16px 0;
+  border-top:1px solid rgba(201,162,39,.2);
+  border-bottom:1px solid rgba(201,162,39,.2);
+}
+.price .cur{
+  font-size:15px;color:var(--kin);vertical-align:22px;margin-right:3px;
+  letter-spacing:.04em;
+}
+.price b{
+  /* ⚠️ 原本用 --magic（Dela Gothic One／Reggae One）显示，
+     這兩款都是單一極粗字重的展示字型，font-weight 對它們無效，
+     怎麼調都一樣粗。這裡改用 --serif（可調字重），
+     字重降到 600，視覺上才會真的變細。 */
+  font-family:var(--serif);font-weight:600;font-size:56px;line-height:1;color:#FFF3D6;
+  text-shadow:0 0 22px rgba(232,163,61,.6),0 0 48px rgba(201,162,39,.35);
+}
+.price i{
+  display:block;font-style:normal;font-size:12px;letter-spacing:.2em;
+  color:rgba(240,235,224,.6);margin-top:10px;
+}
+.cta.big{
+  margin-top:0;padding:20px 0;font-size:17px;
+  letter-spacing:.24em;text-indent:.24em;
+}
+.wall-n{
+  text-align:center;font-size:11.5px;line-height:1.9;
+  color:rgba(240,235,224,.5);margin:14px 0 0;
+}
+
+
+/* ═══ 已解鎖／未解鎖徽章 ═══
+   掛在章節標題上，讓使用者一眼看出哪些是付費內容。
+   ⚠️ 少了這個標示，付費後的畫面會像本來就長那樣，
+      使用者感受不到自己買到了什麼。 */
+.sec h3 .badge{
+  display:inline-block;vertical-align:3px;
+  font-family:var(--sans);font-size:10.5px;font-weight:400;
+  letter-spacing:.14em;text-indent:0;
+  padding:4px 9px;margin-right:10px;border-radius:3px;
+  text-shadow:none;
+}
+.sec h3 .badge.ok{
+  color:#8FC79A;border:1px solid rgba(127,185,138,.5);
+  background:rgba(127,185,138,.12);
+}
+.sec h3 .badge.lk{
+  color:var(--kin);border:1px solid rgba(201,162,39,.45);
+  background:rgba(201,162,39,.1);
+}
+/* 已解鎖章節：左側加一道綠線，捲動時很好辨認 */
+.sec.open{
+  border-left:2px solid rgba(127,185,138,.35);
+  padding-left:14px;margin-left:-2px;
+}
+.sec.open h3{border-bottom-color:rgba(127,185,138,.3)}
+
+/* 解鎖後的開頭說明 */
+.unlocked-note{
+  margin:0 0 30px;padding:18px 16px;border-radius:8px;
+  border:1px solid rgba(127,185,138,.4);
+  background:linear-gradient(180deg,rgba(127,185,138,.12),rgba(127,185,138,.03));
+}
+.un-k{
+  text-align:center;font-family:var(--serif);font-size:13px;font-weight:700;
+  letter-spacing:.34em;text-indent:.34em;color:#8FC79A;margin-bottom:10px;
+}
+.unlocked-note p{
+  font-size:12.5px;line-height:1.95;color:rgba(240,235,224,.78);
+  margin:0;text-align:center;
+}
