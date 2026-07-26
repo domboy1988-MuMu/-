@@ -216,6 +216,14 @@ body.calib .hot::after{animation:none;opacity:0}
   animation:fadein 1.2s ease both, hintpulse 2.6s ease-in-out infinite;
 }
 @keyframes fadein{from{opacity:0}to{opacity:1}}
+/* 較小、較低調的次要提示（例如歡迎文字下方的補充說明），
+   只是單純淡入，不跟著呼吸動畫閃爍，避免搶了主要提示的注意力 */
+.hint.sub{
+  font-size:10px;font-weight:400;letter-spacing:.26em;text-indent:.26em;
+  color:rgba(240,235,224,.55);
+  text-shadow:0 2px 10px rgba(0,0,0,.9);
+  animation:fadein 1.4s ease both;
+}
 /* 尚未填妥生日：提示轉為靜態暗字，與暗下的熱區一致 */
 .hint.waiting{
   animation:fadein 1.2s ease both;
@@ -249,15 +257,6 @@ body.calib .hot::after{animation:none;opacity:0}
   border-radius:4px 4px 0 0;backdrop-filter:blur(6px);
 }
 .ask .bdsel select:focus{outline:none;border-bottom-color:var(--kin)}
-/* 填妥後的倒數回饋：底線由左至右填滿，走完即自動送出。
-   使用者看得見「即將開始」，也知道還來得及修改。
-   三個選單共用同一條底線，而非各自動畫。 */
-.ask .bdbar{height:2px;margin-top:-1px;width:0%}
-.ask .bdbar.counting{
-  background:linear-gradient(90deg,var(--kin),#F0D77A);
-  animation:countfill 1s linear forwards;
-}
-@keyframes countfill{from{width:0%}to{width:100%}}
 /* 出生時間：選填，視覺上要比必填的年/月/日輕，
    避免使用者誤以為這是必填欄位而卡住。 */
 .ask .bdtime{margin-top:16px}
@@ -266,16 +265,21 @@ body.calib .hot::after{animation:none;opacity:0}
   color:rgba(240,235,224,.5);margin-bottom:8px;
 }
 .ask .bdsel-time select{font-size:15px;padding:11px 4px;opacity:.85}
+.ask .bdsel-time select:disabled{opacity:.35}
+.ask .bdtime-skip{
+  display:flex;align-items:center;gap:7px;
+  width:fit-content;margin:10px auto 0;
+  font-size:11px;letter-spacing:.05em;
+  color:rgba(240,235,224,.85);cursor:pointer;
+  background:rgba(201,162,39,.14);
+  border:1px solid rgba(201,162,39,.32);
+  border-radius:20px;
+  padding:7px 14px;
+}
+.ask .bdtime-skip input{width:14px;height:14px;accent-color:var(--kin)}
 .ask .err{
   min-height:20px;margin-top:10px;font-size:12.5px;color:#E58B7B;
   text-shadow:0 1px 8px #000;
-}
-
-/* 計算進度 */
-#prog{
-  position:absolute;left:0;right:0;bottom:14%;text-align:center;
-  font-family:var(--serif);font-size:15px;letter-spacing:.28em;
-  color:rgba(240,235,224,.9);text-shadow:0 2px 14px rgba(0,0,0,.95);
 }
 
 /* 揭曉數字 */
@@ -286,7 +290,8 @@ body.calib .hot::after{animation:none;opacity:0}
   position:absolute;text-align:center;
   transform:translate(-50%,-50%) scale(.72);
   opacity:0;
-  transition:opacity 1s ease,transform 1.05s cubic-bezier(.16,.9,.28,1);
+  /* 放慢漸現速度，讓數字看起來是「慢慢浮出來」而不是瞬間跳出 */
+  transition:opacity 1.8s ease,transform 2s cubic-bezier(.16,.9,.28,1);
 }
 #num.on{
   opacity:1;transform:translate(-50%,-50%) scale(1);
@@ -320,6 +325,30 @@ body.calib .hot::after{animation:none;opacity:0}
 @keyframes magicpulse{
   0%,100%{filter:drop-shadow(0 0 10px rgba(255,225,160,.55))}
   50%    {filter:drop-shadow(0 0 26px rgba(255,235,185,.9))}
+}
+
+/* 水晶球持續發光：v2 播完停在最後一幀後，
+   在偵測到的球體位置（約 48%,49%）疊一層柔和脈動光暈，
+   填補三題問答期間「畫面已經播完但使用者還沒答完」的空白。
+   純 CSS 動畫，不依賴影片本身，時間拖多久都不會有接縫或重播感。 */
+.ballglow{
+  position:absolute;left:48%;top:49%;
+  width:26%;aspect-ratio:1;border-radius:50%;
+  transform:translate(-50%,-50%) scale(.85);
+  background:radial-gradient(circle,
+    rgba(255,238,190,.55) 0%, rgba(255,220,140,.28) 35%, rgba(255,200,110,0) 70%);
+  opacity:0;pointer-events:none;z-index:2;
+  transition:opacity .8s ease;
+}
+.ballglow.on{
+  opacity:1;
+  animation:ballglowpulse 2.4s ease-in-out infinite;
+}
+@keyframes ballglowpulse{
+  0%,100%{filter:drop-shadow(0 0 14px rgba(255,225,160,.5)) brightness(1);
+          transform:translate(-50%,-50%) scale(.85)}
+  50%    {filter:drop-shadow(0 0 30px rgba(255,235,185,.85)) brightness(1.15);
+          transform:translate(-50%,-50%) scale(.95)}
 }
 
 /* 結果頁 */

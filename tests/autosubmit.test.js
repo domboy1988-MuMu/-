@@ -1,26 +1,39 @@
 /**
- * 自動送出回歸測試｜node tests/autosubmit.test.js
+ * 生日送出行為回歸測試｜node tests/autosubmit.test.js
  *
- * 為何需要：生日填妥後會在 1 秒後自動送出。此機制若失效，
- * 可能出現兩種災難——(a) 使用者修改到一半就被送出，
- * (b) 離開該頁後計時器仍觸發，把人硬拉回計算畫面。
- * 這支測試以假計時器精準驗證排程、取消與階段防護。
+ * ⚠️ 原本填妥生日後會在 1 秒後自動送出，但出生時間是選填欄位，
+ *    使用者填完生日、還沒選時辰就被提前送出計算，因此改成完全手動：
+ *    使用者要自己輕觸水晶球，或在欄位上按 Enter，才會送出。
+ *
+ * 這支測試改驗證：
+ *   1. 填妥生日不會自己送出（不會建立任何送出計時器）
+ *   2. 輕觸水晶球 / 按 Enter 才會真的送出
+ *   3.「不知道自己的出生時辰」打勾後，時/分選單會停用並清空
  */
 const fs=require("fs"),vm=require("vm"),path=require("path");
 process.chdir(path.join(__dirname,".."));
-const store={},timers=[];
-const mk=id=>{if(store[id])return store[id];const L={};const e={id,style:{},dataset:{},value:"",innerHTML:"",textContent:"",scrollTop:0,selectionStart:0,
-  _cls:new Set(),
-  classList:{toggle(c,f){f===undefined?(e._cls.has(c)?e._cls.delete(c):e._cls.add(c)):(f?e._cls.add(c):e._cls.delete(c))},add(c){e._cls.add(c)},remove(c){e._cls.delete(c)},contains(c){return e._cls.has(c)}},
-  addEventListener(ev,fn){L[ev]=fn},_fire(ev,a){L[ev]&&L[ev](a||{target:e})},
-  play(){return Promise.resolve()},pause(){},focus(){},blur(){},scrollIntoView(){},
-  offsetWidth:0,querySelectorAll(){return[]},querySelector(){return e},closest(){return null},onclick:null};
-  store[id]=e;return e};
+
+const store={}, timers=[];
+const mk=id=>{
+  if(store[id])return store[id];
+  const L={};
+  const e={id,style:{},dataset:{},value:"",checked:false,disabled:false,
+    innerHTML:"",textContent:"",scrollTop:0,selectionStart:0,
+    _cls:new Set(),
+    classList:{toggle(c,f){f===undefined?(e._cls.has(c)?e._cls.delete(c):e._cls.add(c)):(f?e._cls.add(c):e._cls.delete(c))},
+      add(c){e._cls.add(c)},remove(c){e._cls.delete(c)},contains(c){return e._cls.has(c)}},
+    addEventListener(ev,fn){(L[ev]=L[ev]||[]).push(fn)},
+    _fire(ev,a){(L[ev]||[]).forEach(f=>f(a||{target:e}))},
+    play(){return Promise.resolve()},pause(){},focus(){},blur(){},scrollIntoView(){},
+    offsetWidth:0,querySelectorAll(){return[]},querySelector(){return e},closest(){return null},onclick:null};
+  store[id]=e;return e;
+};
 const ctx={console:{log(){},warn(){},error(){}},Math,Date,JSON,String,Number,Object,Array,RegExp,Promise,Error,parseInt,parseFloat,isNaN,
   setTimeout:(f,ms)=>{const t={f,ms,cancelled:false};timers.push(t);return timers.length;},
   clearTimeout:(i)=>{if(timers[i-1])timers[i-1].cancelled=true;},
-  setInterval:()=>0,clearInterval(){}};
-ctx.document={getElementById:mk,querySelectorAll:()=>[],querySelector:()=>mk("q"),body:{classList:{toggle(){}}},addEventListener(){}};
+  setInterval:()=>0,clearInterval(){},requestAnimationFrame:f=>f()};
+ctx.document={getElementById:mk,querySelectorAll:()=>[],querySelector:()=>mk("q"),
+  body:{_cls:new Set(),classList:{toggle(){},add(c){ctx.document.body._cls.add(c)},remove(c){ctx.document.body._cls.delete(c)},contains(c){return ctx.document.body._cls.has(c)}}},addEventListener(){}};
 ctx.addEventListener=()=>{};ctx.window=ctx;ctx.location={protocol:"http:"};
 vm.createContext(ctx);
 ["src/engine.js","src/content.js","src/magnetic.js","src/magnetic-content.js"].forEach(f=>vm.runInContext(fs.readFileSync(f,"utf8"),ctx));
@@ -32,65 +45,55 @@ function pick(y,m,d){
   if(m!==undefined){ store["bdM"].value=String(m); store["bdM"]._fire("change",{target:store["bdM"]}); }
   if(d!==undefined){ store["bdD"].value=String(d); store["bdD"]._fire("change",{target:store["bdD"]}); }
 }
-function clearBirthday(){ pick("","",""); }
-const pending=()=>timers.filter(t=>!t.cancelled&&t.f.toString().includes("submit")).length;
+const submitTimers=()=>timers.filter(t=>!t.cancelled&&t.f.toString().includes("submit"));
 
 vm.runInContext('stage="collect";',ctx);
 let pass=0,fail=0;
 const ok=(l,c,x="")=>{c?pass++:fail++;console.log(`${c?"✅":"❌"} ${l}${x?"  "+x:""}`)};
 
-console.log("── 自動送出行為 ──");
+console.log("── 填妥生日不會自動送出 ──");
 pick(1990);
-ok("選擇未完成 → 不排程", pending()===0);
-ok("選擇未完成 → 無倒數樣式", !store["bdBar"]._cls.has("counting"));
-
+ok("選擇未完成 → 仍是 collect", vm.runInContext("stage",ctx)==="collect");
 pick(1990,1,1);
-ok("年月日選妥 → 已排程", pending()===1);
-ok("年月日選妥 → 顯示倒數", store["bdBar"]._cls.has("counting"));
+ok("年月日選妥 → 不會建立送出計時器", submitTimers().length===0, `${submitTimers().length} 個`);
+ok("年月日選妥 → 仍停留在 collect（不會自己跑掉）", vm.runInContext("stage",ctx)==="collect");
 
-clearBirthday();
-pick(1990,1,2);    // 改成另一個合法日期
-ok("改正後 → 重新排程", pending()>=1, "");
+console.log("\n── 輕觸水晶球才會送出 ──");
+store["hotBall"]._fire("click");
+ok("點擊水晶球後進入 quiz", vm.runInContext("stage",ctx)==="quiz", "stage="+vm.runInContext("stage",ctx));
+ok("生日已正確記錄", vm.runInContext("birthday",ctx)==="1990-01-01");
 
-pick(1990,13);    // 不合法月份（選單雖固定 1–12，仍保留防呆測試）
-ok("日期不合法 → 不排程", pending()===0, "月份 13");
-ok("日期不合法 → 無倒數樣式", !store["bdBar"]._cls.has("counting"));
-
-console.log("\n── 觸發後確認 ──");
-clearBirthday();
-pick(1988,7,20);
-const t=timers.filter(x=>!x.cancelled).pop();
-ok("計時器等待約 1 秒", t.ms===1000, `實際 ${t.ms}ms`);
-// 模擬計時到期
-try{ t.f(); }catch(e){ console.log("  執行錯誤:",e.message); }
-ok("到期後進入問答階段", vm.runInContext("stage",ctx)==="quiz", "stage="+vm.runInContext("stage",ctx));
-// 命盤在三道題答完後才算，此時尚未產生
-ok("生日已暫存待算", vm.runInContext("birthday",ctx)==="1988-07-20", vm.runInContext("birthday||'無'",ctx));
-
-console.log("\n── 選擇效能：狀態未變時不重複處理 ──");
-{
-  vm.runInContext('stage="collect";',ctx);   // 前段測試已推進到 calc，先回到輸入階段
-  clearBirthday();
-  const before = timers.length;
-  pick(1990); pick(undefined,1);   // 都還不合法，狀態沒翻轉
-  ok("未就緒期間不排程", timers.length === before, `新增 ${timers.length-before} 個計時器`);
-  pick(undefined,undefined,1);     // 翻轉為就緒
-  ok("翻轉為就緒時才排程", timers.length > before);
-  const after = timers.length;
-  pick(1990,1,1);                  // 內容微調但仍就緒，狀態未翻轉
-  ok("持續就緒時不重複排程", timers.length === after, `新增 ${timers.length-after} 個`);
-}
-
-console.log("\n── 離開頁面後不應誤觸發 ──");
+console.log("\n── 在欄位按 Enter 也可以送出 ──");
 vm.runInContext('stage="collect";',ctx);
-// 先清空讓狀態翻回「未就緒」，再選妥——否則狀態快取會判定沒變化而不重新排程
-clearBirthday();
-pick(1990,1,1);
-const t2=timers.filter(x=>!x.cancelled).pop();
-vm.runInContext('stage="result";',ctx);   // 使用者已離開
-const stageBefore=vm.runInContext("stage",ctx);
-t2.f();
-ok("階段已改變 → 不執行送出", vm.runInContext("stage",ctx)===stageBefore);
+pick(1988,7,20);
+store["bdD"]._fire("keydown",{key:"Enter"});
+ok("按 Enter 後進入 quiz", vm.runInContext("stage",ctx)==="quiz", "stage="+vm.runInContext("stage",ctx));
+ok("生日已更新為新選擇", vm.runInContext("birthday",ctx)==="1988-07-20");
+
+console.log("\n── 「不知道自己的出生時辰」打勾 ──");
+vm.runInContext('stage="collect";',ctx);
+store["bdH"].value="8"; store["bdH"]._fire("change",{target:store["bdH"]});
+store["bdMin"].value="15"; store["bdMin"]._fire("change",{target:store["bdMin"]});
+ok("勾選前，時間欄位維持使用者選擇", store["bdH"].value==="8" && store["bdMin"].value==="15");
+
+store["bdNoTime"].checked=true;
+store["bdNoTime"]._fire("change",{target:store["bdNoTime"]});
+ok("勾選後，時欄位被清空", store["bdH"].value==="");
+ok("勾選後，分欄位被清空", store["bdMin"].value==="");
+ok("勾選後，時欄位停用", store["bdH"].disabled===true);
+ok("勾選後，分欄位停用", store["bdMin"].disabled===true);
+
+pick(1988,7,20);
+store["hotBall"]._fire("click");
+ok("勾選「不知道時辰」後送出，birthTime 為 null", vm.runInContext("birthTime",ctx)===null,
+   "實際="+vm.runInContext("birthTime",ctx));
+
+console.log("\n── 取消勾選後，時間欄位恢復可用 ──");
+vm.runInContext('stage="collect";',ctx);
+store["bdNoTime"].checked=false;
+store["bdNoTime"]._fire("change",{target:store["bdNoTime"]});
+ok("取消勾選後，時欄位恢復啟用", store["bdH"].disabled===false);
+ok("取消勾選後，分欄位恢復啟用", store["bdMin"].disabled===false);
 
 console.log(`\n${fail===0?"🎉 全部通過":"⚠️ 有失敗"}：${pass} passed, ${fail} failed`);
 process.exit(fail===0?0:1);

@@ -71,9 +71,9 @@ catch (e) { ok("index.html 腳本鏈載入成功", false, e.constructor.name + "
 if (freeCtx) {
   console.log("\n── 關鍵函式皆已定義 ──");
   ["computeChart", "generateReport", "analyzeNumber", "generateMagneticReport",
-   "buildReport", "renderBook", "bindReport", "renderSales", "bindTool", "runTool",
+   "buildReport", "renderBook", "bindReport", "renderSales",
    "showVid", "playVid", "doUnlock", "tryUnlock", "lock",
-   "bgmStart", "bgmPlay", "bgmFade"].forEach((fn) => {
+   "bgmBegin", "bgmPlay", "bgmFade"].forEach((fn) => {
     ok(`${fn}`, vm.runInContext(`typeof ${fn}`, freeCtx) === "function");
   });
 
@@ -82,8 +82,8 @@ if (freeCtx) {
   // 曾發生過：修改常數區時整段複製，造成 const 重複宣告，
   // 瀏覽器直接拋 SyntaxError 使整個 app.js 不執行（全黑畫面）。
   const src = fs.readFileSync(path.join(ROOT, "src/app.js"), "utf8");
-  const names = ["CALC_MS","REVEAL_POS","REVEAL_BURST","REVEAL_HOLD_MS",
-                 "AUTO_SUBMIT_MS","SUN_HOTSPOT_ENABLED","HOTSPOTS","PROGRESS",
+  const names = ["REVEAL_POS","REVEAL_BURST","REVEAL_HOLD_MS",
+                 "SUN_HOTSPOT_ENABLED","HOTSPOTS",
                  "BGM_VOLUME","VID_VOLUME","BGM_SRC"];
   const dup = names.filter(n =>
     (src.match(new RegExp("^const\\s+" + n + "\\s*[=({]", "gm")) || []).length !== 1);

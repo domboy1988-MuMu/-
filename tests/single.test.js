@@ -61,7 +61,6 @@ console.log("\n── 重要資訊必須鎖住 ──");
  ["創業星等",/★★|☆/],
  ["流年名稱",/啟動年|收成運|綻放運/],
  ["大運區塊",/dyhero/],
- ["檢測表單",/toolRun/],
  ["完整總表",/class="items"/]].forEach(([n,re])=>
   ok(`${n}未外洩`, !re.test(free), re.test(free)?"⚠️ 免費就看得到":""));
 
@@ -72,7 +71,7 @@ ok("無上鎖區塊", !/class="sec locked"/.test(paid));
 ok("無付費牆", !/class="wall"/.test(paid));
 ok("內容量大增", paid.length > free.length*2, `${free.length} → ${paid.length} 字元`);
 [["陰影面",/你容易用成果衡量人/],["桃花",/磁引型桃花/],["警訊",/警訊 1/],
- ["大運",/dyhero/],["檢測工具",/toolRun/],["總表",/class="items"/]].forEach(([n,re])=>
+ ["大運",/dyhero/],["總表",/class="items"/]].forEach(([n,re])=>
   ok(`${n}已呈現`, re.test(paid)));
 ok("無破圖", !/undefined|NaN|\[object Object\]/.test(paid));
 

@@ -62,7 +62,6 @@ console.log("\n═══ 付費牆的每一項都必須有對應內容 ═══
   ["今年流年、未來五年哪一年會翻身", /流 年 與 未 來 五 年/, /逢凶化吉/],
   ["大運 0–120 歲", /大 運 · 0 到 120 歲/, /dyrow/],
   ["你缺什麼、該怎麼補", /你 缺 什 麼/, /建議/],
-  ["數字檢測工具", /數 字 檢 測/, /toolRun/],
   ["完整分析總表", /完 整 分 析 總 表/, /class="items"/],
 ].forEach(([promise, titleRe, contentRe]) => {
   const hasTitle = titleRe.test(paid), hasBody = contentRe.test(paid);

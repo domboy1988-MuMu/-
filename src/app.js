@@ -21,48 +21,56 @@ let justUnlocked = false;
 
 /* ══════════════════════════════════════════════════════════
    音訊
-   ⚠️ 兩個曾經出錯的地方，改動前請先讀：
+   ⚠️ 改動前請先讀：
 
    1. 音樂不播
-      舊版 bgmStart() 開頭是 if(!bgmReady) return;——
-      音樂檔 3.3MB，若使用者在載入完成前就點了水晶球，
-      函式直接放棄且不再重試，整場都不會有聲音。
-      現在改為記住「使用者要聽」的意圖，載好即自動補播。
+      bgmBegin() 在音樂還沒載好、或還沒被瀏覽器允許播放時會直接放棄，
+      因此在好幾個時間點都會重試同一個函式（canplay、使用者第一次互動、
+      送出生日、進 result），只要有一次成功就會播下去，不用擔心漏接。
+      但 bgmBegin() 內部限制只有在 stage 為 result／sales 時才會真的播放，
+      所以前面幾個時間點的呼叫在到達 result 之前都只是無效的預備動作。
 
-   2. 音量打架
-      影片本身帶有環境音效，與背景音樂同時播放會互相干擾。
-      解法不是調整音量比例，而是分離時序：
-        影片播放期間（開場→揭曉→v4 收尾）由影片音效主導，音樂不出聲；
-        v4 播完後才淡入音樂，作為閱讀報告時的背景。
-      使用者點擊水晶球是為了解除瀏覽器的自動播放限制並記住意圖，
-      實際播放時機則延後到 v4 結束。
+   2. 四支影片各自正常播放音效
+      v1～v4 都保留自己原本的音軌，依 soundOn／bgmMuted 狀態決定是否靜音。
+      背景音樂維持在 V4 開始播放（result 階段）時才接手，
+      避免音樂跟影片本身的音效同時出聲互相打架。
+
+      ⚠️ 開場 v1 是自動播放、不需要點水晶球，而瀏覽器規定「有聲音」的
+         自動播放一定要先有一次使用者手勢，因此 v1 第一次播放時
+         soundOn 必定還是 false，一定會是靜音——這是瀏覽器的限制，
+         不是程式選擇，除非把「點水晶球才進入下一步」的手勢加回來。
    ══════════════════════════════════════════════════════════ */
 const BGM_SRC    = "assets/audio/bgm.mp3";
+const CLICK_SRC   = "assets/audio/magic-click.mp3";
 /* 音量。
-   四支影片音軌已用 EBU R128 正規化至 -18 LUFS，彼此差距 0.6 dB 內，
-   因此單一數值即可控制全部，不需個別調整。
-   （正規化前 v1 為 -36.7 LUFS、v3 為 -21.1 LUFS，相差 15.6 dB，
-     當時無論怎麼調 volume 都無法讓 v1 聽得清楚。）
-
-   BGM 素材為 -14.7 LUFS，比影片響 3.3 dB。
-   設定 BGM 0.85、影片 0.55 後，換算：
-     BGM   -14.7 + 20log10(0.85) = -16.1 dB  ← 主導
-     影片   -18.0 + 20log10(0.55) = -23.2 dB  低於音樂 7.1 dB
-   音效因此只作點綴，不會蓋過音樂。 */
-const BGM_VOLUME = 0.85;   // 背景音樂（主導，已調大）
-const VID_VOLUME = 0.55;   // 影片音效（點綴，不得蓋過音樂）
+   四支影片音軌已用 EBU R128 正規化至 -18 LUFS，音樂與影片同時發聲時
+   BGM_VOLUME 需明顯高於 VID_VOLUME，音樂才會是主導、影片音效只是點綴。 */
+const BGM_VOLUME = 0.85;   // 背景音樂音量
+const VID_VOLUME = 0.55;   // 影片音效音量
 
 const bgmEl = document.getElementById("bgm");
-let bgmReady = false, bgmMuted = false, bgmWanted = false, bgmStarted = false, bgmFading = null;
+let bgmReady = false, bgmMuted = false, bgmStarted = false, bgmFading = null;
+let soundOn = false;   // 是否已經歷過使用者的第一次手勢（瀏覽器自動播放政策要求）
 
 bgmEl.src = BGM_SRC;
 bgmEl.volume = 0;
 bgmEl.loop = true;
 
+const clickSfxEl = document.getElementById("clickSfx");
+clickSfxEl.src = CLICK_SRC;
+/* 魔法點擊音效：每次點選問答選項都要能重新播放，
+   即使上一次的聲音還沒放完——用 cloneNode 才能疊播，
+   直接重設 currentTime 在部分瀏覽器上會跳過新的播放請求。 */
+function playClickSfx(){
+  if(!soundOn || bgmMuted) return;
+  const el = clickSfxEl.cloneNode(true);
+  el.volume = VID_VOLUME;
+  el.play().catch(()=>{});
+}
+
 bgmEl.addEventListener("canplay", ()=>{
   bgmReady = true;
-  // 若 v4 已經播完、只是當時音樂還沒載好 → 立刻補播
-  if(stage==="result" || stage==="sales") bgmBegin();
+  bgmBegin();   // 只要音樂還沒開始播放，隨時準備好就立刻啟動
 });
 bgmEl.addEventListener("error", ()=>{
   bgmReady = false;
@@ -72,25 +80,21 @@ bgmEl.addEventListener("error", ()=>{
 function bgmPlay(){
   bgmEl.volume = 0;               // 一律從無聲開始，避免突然出現
   const p = bgmEl.play();
-  if(p) p.catch(()=>{});          // 自動播放被擋時靜默失敗，不中斷流程
+  if(p) p.catch(()=>{});          // 自動播放被擋時靜默失敗，之後的重試時機會再試一次
   // 慢速淡入：4 秒讓音樂自然浮現，而非「啪」一聲進來
   bgmFade(BGM_VOLUME, 4000);
   document.getElementById("mute").style.display = "flex";
 }
 
-/**
- * 由使用者互動觸發（點擊水晶球）。
- * 此處只記住意圖並解除瀏覽器的自動播放限制，不立即播放——
- * 音樂要等 v4 播完、進入閱讀報告階段才淡入。
- */
-function bgmStart(){
-  bgmWanted = true;
-}
-
-/** v4 播完後才真正開始播放音樂 */
+/* 背景音樂：維持在 V4 開始播放（result 階段）時才啟動，
+   不從開場就搶播——四支影片現在都要正常有自己的音效，
+   音樂太早進來會跟影片的聲音疊在一起打架。
+   其餘時間點呼叫這個函式都會因為 stage 不對而直接跳過，
+   等真正進入 result 之後，下一次呼叫（或 canplay/11 秒保險）才會真的播放。 */
 function bgmBegin(){
-  if(!bgmWanted || bgmMuted || bgmStarted) return;
+  if(bgmMuted || bgmStarted) return;
   if(!bgmReady) return;      // 尚未載好，canplay 會接手
+  if(stage!=="result" && stage!=="sales") return;
   bgmStarted = true;
   bgmPlay();
 }
@@ -98,9 +102,56 @@ function bgmBegin(){
 /* v4 播完 → 進入閱讀報告階段，音樂接手 */
 document.getElementById("v4").addEventListener("ended", bgmBegin);
 
+/* v1（開場）播完 → 自動進入輸入畫面，不需要再點水晶球才能進入。
+   ⚠️ 瀏覽器規定：影片要「有聲音」自動播放，一定要先有一次使用者手勢
+      （點擊／觸控／按鍵）。第一次進場時 v1 會等待使用者點擊水晶球
+      （見 startIntroVideo()）才開始播放，所以能正常有聲；
+      之後（例如重新測算）soundOn 已經解鎖過，v1 會直接自動播放。
+      unlockSoundOnce 是保險：萬一使用者是透過其他方式互動
+      （例如鍵盤操作跳過水晶球），一樣能解鎖 soundOn。 */
+document.getElementById("v1").addEventListener("ended", ()=>{
+  if(stage==="intro") go("collect");
+});
+function unlockSoundOnce(){
+  // 面板本身不吃點擊事件（pointer-events:none），所以點畫面任何地方
+  // 都會一路傳到這裡；intro 階段時，這一下就是「點擊畫面開始測驗」。
+  if(stage==="intro" && !soundOn){ startIntroVideo(); return; }
+  if(!soundOn){
+    soundOn = true;
+    bgmBegin();   // 若這時已經在 result 階段，藉機補一次播放嘗試；其餘階段這裡只是無效的預備呼叫
+  }
+}
+/* ⚠️ 這裡不能加 {once:true}——重新測算會把 soundOn 歸零、
+   讓「點畫面開始」的流程重新出現一次，若監聽器只能觸發一次，
+   重新測算後畫面就會卡住、點了沒反應。改用內部的 soundOn 狀態
+   自行判斷是否要處理，每次點擊都呼叫沒關係。 */
+["click","touchstart","keydown"].forEach(ev=>{
+  document.addEventListener(ev, unlockSoundOnce, {passive:true});
+});
+
 /* v3 播完 → 立即轉場至報告，讓 v4 接續而非中途切斷 */
 document.getElementById("v3").addEventListener("ended", ()=>{
   if(stage==="reveal") go("result");
+});
+
+/* v2：主要片段播一次就停止，不循環、不重播。
+   播完後若使用者還在答題（quiz 階段還沒結束），
+   改用一層獨立的 CSS 光暈疊層填補「畫面已經播完，
+   但答案還沒答完」的空白，不必讓整支影片重播，也不會有接縫或重複感。
+   亮晶晶音效只播放一次（不循環），光暈視覺效果則會持續顯示到答完題。 */
+function ballGlowOn(){
+  document.getElementById("ballGlow").classList.add("on");
+  // ⚠️ 這裡原本會補播 sparkle-loop.mp3，但那段素材是直接從 v2
+  //    本身的音軌切出來的（0.8–2.5 秒）。v2 完整播放一次時，
+  //    這段聲音本來就會自然播出來；答題較慢、v2 已經播完才觸發
+  //    這個函式時，若再補播同一段聲音，等於讓使用者聽到同一段
+  //    音效重複一次。因此拿掉音效，只保留光暈的視覺效果。
+}
+function ballGlowOff(){
+  document.getElementById("ballGlow").classList.remove("on");
+}
+document.getElementById("v2").addEventListener("ended", ()=>{
+  if(stage==="quiz") ballGlowOn();
 });
 
 /* 平滑調整音量，避免忽大忽小 */
@@ -165,11 +216,6 @@ const HOTSPOTS = {
       數字放在球體位置會落在光團下方的暗處。 */
 const REVEAL_POS = { x: 50, y: 48 };
 
-/* 生日輸入完成後自動送出的等待時間。
-   保留約 1 秒是為了讓使用者有機會發現打錯並修正——
-   期間只要再有任何輸入，計時就會取消重數。 */
-const AUTO_SUBMIT_MS = 1000;
-
 /* ══════════════════════════════════════════════════════════
    輸入生日後的三道題
    每題兩選一，答案會實際影響報告，不是裝飾：
@@ -197,8 +243,6 @@ const answers = {};
    關閉時改用結果頁下方的文字連結返回。 */
 const SUN_HOTSPOT_ENABLED = false;
 
-const CALC_MS = 9000;          // 計算動畫長度（v2 全長 10 秒，播 9 秒不會循環到接縫）
-
 /* 揭曉時間點。
 
    數字必須騎著爆光那一刻出現，太早會在水晶球尚未發光時就跳出來。
@@ -216,6 +260,7 @@ const REVEAL_BURST = [
   { dur: 10.0, num: 4850 },
   { dur:  5.2, num: 2850 },
   { dur:  2.2, num: 1350 },
+  { dur:  3.33, num: 665 },   // 目前實際使用的 v3；比原本用 50% 估算的 1665ms 提早 1 秒出現
 ];
 let REVEAL_NUM_MS = 4850;      // 由 v3 的 loadedmetadata 事件覆寫
 let REVEAL_END_MS = 10500;     // 保險用；正常情況由下列兩個條件先觸發
@@ -224,7 +269,7 @@ let REVEAL_END_MS = 10500;     // 保險用；正常情況由下列兩個條件�
    v3 後段是爆光之後的餘韻，不需要播完——
    數字看清楚了就讓 v4 接手，動畫節奏與操作感才一致。
    影片較短時 ended 事件會更早觸發，兩者取先到者。 */
-const REVEAL_HOLD_MS = 1800;
+const REVEAL_HOLD_MS = 2200;
 
 document.getElementById("v3").addEventListener("loadedmetadata", ()=>{
   const d = document.getElementById("v3").duration;
@@ -236,11 +281,14 @@ document.getElementById("v3").addEventListener("loadedmetadata", ()=>{
   REVEAL_END_MS = Math.round(d*1000) + 500;
 });
 
-const PROGRESS = ["正在讀取你的出生密碼","正在比對五行與靈數的共鳴","正在推算流年軌跡","就快好了，請稍等"];
 
 /* ── 影片載入 ── */
-const V = { v1:"assets/video/v1-intro.mp4", v2:"assets/video/v2-casting.mp4",
-            v3:"assets/video/v3-reveal.mp4", v4:"assets/video/v4-outro.mp4" };
+/* 影片來源：優先使用 src/video-data.js 內嵌的 base64（雙擊 index.html 也能播放），
+   找不到內嵌資料時，退回讀取 assets/video/ 底下的實體檔案
+   （例如正式上線後改由伺服器提供檔案，不需要再內嵌）。 */
+const V = (typeof VIDEO_DATA !== "undefined") ? VIDEO_DATA : {
+  v1:"assets/video/v1-intro.mp4", v2:"assets/video/v2-casting.mp4",
+  v3:"assets/video/v3-reveal.mp4", v4:"assets/video/v4-outro.mp4" };
 const vidStatus = {}, vidErr = {};
 // MediaError 代碼對照：這是判斷「找不到檔案」還是「解不開」的關鍵
 const ERR_MEAN = {
@@ -308,10 +356,9 @@ addEventListener("keydown", e=>{
 
 /* ── 狀態機 ── */
 let stage = "intro";
-let soundOn = false;
 let chart = null, report = null, magnet = null, magRep = null;
 
-const P = { intro:"pIntro", collect:"pCollect", quiz:"pQuiz", calc:"pCalc", reveal:"pReveal" };
+const P = { intro:"pIntro", collect:"pCollect", quiz:"pQuiz", reveal:"pReveal" };
 function showPanel(name){
   Object.values(P).forEach(id=>document.getElementById(id).classList.remove("on"));
   if(P[name]) document.getElementById(P[name]).classList.add("on");
@@ -341,13 +388,13 @@ function playVid(id,{loop=false,cut=false}={}){
   el.volume = VID_VOLUME;      // 影片音效襯底，音樂為主
   el.currentTime=0;
   const p=el.play();
-  if(p) p.catch(()=>{ /* 被瀏覽器擋下時靜音重播 */ el.muted=true; el.play().catch(()=>{}); });
+  if(p) p.catch(()=>{ /* 被瀏覽器擋下時，改成靜音重播，至少畫面看得到 */ el.muted=true; el.play().catch(()=>{}); });
   showVid(id, cut);
 }
 
 /* 熱區顯示規則：只有該用的時候才出現 */
 function setHots(){
-  hotBall.style.display = (stage==="intro"||stage==="collect") ? "block":"none";
+  hotBall.style.display = (stage==="collect") ? "block":"none";
   hotSun.style.display  = (stage==="result" && SUN_HOTSPOT_ENABLED) ? "block":"none";
   const ready = stage==="collect" && validBirthday();
   hotBall.classList.toggle("idle", stage==="collect" && !ready);
@@ -356,16 +403,45 @@ function setHots(){
   const ch = document.getElementById("collectHint");
   if(ch){
     ch.classList.toggle("waiting", stage==="collect" && !ready);
-    ch.textContent = ready ? "正 在 為 你 占 卜 …" : "輸 入 完 成 後 自 動 開 始";
+    ch.textContent = ready ? "點 擊 水 晶 球 開 始 占 卜" : "請 填 妥 出 生 年 月 日";
   }
+}
+
+/* intro 階段：
+   - 第一次（soundOn 尚未解鎖）：先不播 v1，點擊畫面任何地方都能開始
+     （見下方 stage 上的 click 監聽器），不再靠水晶球發光圈提示。
+     這是全程唯一需要「先點擊才能有聲音」的地方——瀏覽器規定影片要
+     「有聲音」自動播放，一定要先有一次使用者手勢。這一下點擊
+     同時完成兩件事：解鎖 soundOn ＋ 開始播放 v1（這次會正常有聲）。
+   - 之後（例如重新測算）：soundOn 已經解鎖過，直接自動播放，不必再點。
+   v1 播完後都會自動帶出輸入畫面，不需要額外點擊才能繼續。 */
+function startIntroVideo(){
+  if(stage!=="intro" || soundOn) return;   // 避免重複觸發（影片已在播）
+  soundOn = true;
+  playVid("v1");
+  document.getElementById("introSub").style.display = "none";
 }
 
 function go(next){
   stage = next; showPanel(next); layout(); setHots();
 
   if(next==="intro"){
-    playVid("v1");
-    document.getElementById("introHint").style.bottom = "12%";
+    document.getElementById("introHint").style.bottom = "11%";
+    const sub = document.getElementById("introSub");
+    if(soundOn){
+      playVid("v1");   // 已解鎖過聲音，直接播放
+      sub.style.display = "none";
+    }else{
+      // ⚠️ v1 若上一輪已經播完，會停在最後一幀；
+      //    這裡明確把 currentTime 歸零，畫面才會真的跳回開頭，
+      //    而不是繼續顯示上一輪播完停格的畫面。
+      const v1el = document.getElementById("v1");
+      v1el.pause();
+      v1el.currentTime = 0;
+      showVid("v1");    // 尚未點擊前，先顯示 v1 的開頭畫面
+      sub.style.display = "block";
+      sub.style.bottom = "8%";
+    }
   }
   if(next==="collect"){
     // 停在 v1 最後一幀，讓場景延續
@@ -375,23 +451,37 @@ function go(next){
     positionAsk();
     setTimeout(()=>document.getElementById("bdY").focus(),350);
   }
-  if(next==="quiz"){ quizIdx=0; renderQuiz(); playVid("v2",{loop:true}); }
-  if(next==="calc"){ runCalc(); }
+  if(next==="quiz"){ quizIdx=0; renderQuiz(); playVid("v2"); }
+  if(next!=="quiz"){ ballGlowOff(); }
   if(next==="reveal"){ playVid("v3"); runReveal(); }
-  if(next!=="reveal") clearTimeout(revealTimer);
+  if(next!=="reveal"){ clearTimeout(revealTimer); clearTimeout(revealNumTimer); }
+  // ⚠️ 離開 result 階段（包含重新測算）一律要把保險計時器清掉，
+  //    否則使用者在 11 秒內就重新測算，這顆計時器會在新的一輪
+  //    測驗途中才觸發，背景音樂/狀態就會跟著跑錯階段。
+  if(next!=="result") clearTimeout(resultGuardTimer);
   if(next==="result"){
     // 硬切至 v4：v3 已淡出，直接接上比交叉淡入乾淨
     playVid("v4",{cut:true}); renderBook(false);
-    // 保險：v4 播放失敗或已結束時，仍要讓音樂在合理時間內出現
-    setTimeout(bgmBegin, 11000);
+    // v4 開始播放的同時啟動背景音樂，不必等播完
+    bgmBegin();
+    // 保險：音樂素材當下還沒載好時，canplay 事件會接手；
+    // 這裡再留一道保險，避免任何意外情況下音樂完全沒出現
+    resultGuardTimer = setTimeout(bgmBegin, 11000);
   }
   if(next==="sales"){ renderSales(); }   // 沿用 v4 畫面，不重播
 }
 
-/* 輸入區避開水晶球：放在熱區上方 */
+/* 輸入區避開水晶球：改用 bottom 定位，讓內容往上長。
+   ⚠️ 原本用 top 定位、內容往下長，這樣一來輸入區變高
+      （例如新增出生時間、「不知道時辰」打勾選項）時，
+      底部就會不斷往下擠，蓋住水晶球熱區。
+      改成錨定 bottom，不管內容多高都不會往下超過安全線。 */
 function positionAsk(){
   const box=document.getElementById("askBox");
-  box.style.top = (HOTSPOTS.collect.y - HOTSPOTS.collect.size/2 - 26) + "%";
+  const hotspotTop = HOTSPOTS.collect.y - HOTSPOTS.collect.size/2;  // 熱區圓形上緣（% of 畫面高）
+  const GAP = 6;   // 輸入區底部與熱區之間的安全間距（%）
+  box.style.top = "";
+  box.style.bottom = (100 - hotspotTop + GAP) + "%";
   const h=document.getElementById("collectHint");
   h.style.bottom = "9%";
 }
@@ -424,8 +514,9 @@ function fillDays(){
 function populateBirthdaySelects(){
   const bdY=document.getElementById("bdY"), bdM=document.getElementById("bdM");
   const curYear=new Date().getFullYear();
+  const MAX_AGE = 60;   // 年份選單限制在 60 歲以內，避免清單過長
   let y="<option value=\"\">年</option>";
-  for(let n=curYear;n>=1900;n--) y+=`<option value="${n}">${n}</option>`;
+  for(let n=curYear;n>=curYear-MAX_AGE;n--) y+=`<option value="${n}">${n}</option>`;
   bdY.innerHTML=y;
   let m="<option value=\"\">月</option>";
   for(let n=1;n<=12;n++) m+=`<option value="${n}">${n}</option>`;
@@ -447,17 +538,23 @@ function populateTimeSelects(){
 }
 populateTimeSelects();
 
-/* 選填欄位不影響是否可送出，但變動時仍要重新倒數，
-   避免使用者正在選時間，卻被舊的倒數計時器搶先送出。 */
+/* 選填欄位本身不影響是否可送出，這裡只保留 Enter 鍵手動送出 */
 ["bdH","bdMin"].forEach(id=>{
-  document.getElementById(id).addEventListener("change", ()=>{
-    if(stage==="collect" && validBirthday()) scheduleAutoSubmit();
-  });
   document.getElementById(id).addEventListener("keydown", e=>{
     if(e.key==="Enter" && validBirthday()) submit();
   });
 });
+/* 不知道自己的出生時辰：勾選後停用時/分選單並清空，
+   避免使用者選了一半又不確定，乾脆給一個明確的「略過」入口。 */
+const bdNoTime=document.getElementById("bdNoTime");
+bdNoTime.addEventListener("change", ()=>{
+  const off=bdNoTime.checked;
+  const h=document.getElementById("bdH"), m=document.getElementById("bdMin");
+  h.disabled=off; m.disabled=off;
+  if(off){ h.value=""; m.value=""; }
+});
 function currentBirthTimeStr(){
+  if(document.getElementById("bdNoTime").checked) return null;
   const h=document.getElementById("bdH").value, m=document.getElementById("bdMin").value;
   if(h==="" || m==="") return null;
   return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0");
@@ -494,7 +591,6 @@ let lastReady = null, lastErr = "";
     if(ready!==lastReady){
       lastReady=ready;
       setHots();
-      scheduleAutoSubmit();
     }
   });
   document.getElementById(id).addEventListener("keydown", e=>{
@@ -502,52 +598,23 @@ let lastReady = null, lastErr = "";
   });
 });
 
-/* ── 自動送出 ──
-   八碼填妥且日期合法時，短暫等待後自動進入計算，
-   使用者不必再找按鈕。任何新的輸入都會取消並重新計時。 */
-let autoTimer = null;
-function cancelAutoSubmit(){
-  // ⚠️ 用 !== null 而非真值判斷：計時器 ID 若為 0 會被當成 false，
-  //    導致舊計時沒被取消，使用者修改中的日期仍會被送出。
-  if(autoTimer !== null){ clearTimeout(autoTimer); autoTimer=null; }
-  const bar=document.getElementById("bdBar");
-  if(bar) bar.classList.remove("counting");
-}
-function scheduleAutoSubmit(){
-  cancelAutoSubmit();
-  if(stage!=="collect" || !validBirthday()) return;
-  const bar=document.getElementById("bdBar");
-  /* 重啟 CSS 倒數動畫。
-     ⚠️ 用 animation 屬性歸零、下一影格再套回 class 來重新觸發，
-        不要用 void el.offsetWidth 強制重排，
-        避免在中低階手機上造成延遲。 */
-  bar.classList.remove("counting");
-  bar.style.animation = "none";
-  const restart = ()=>{ bar.style.animation = ""; bar.classList.add("counting"); };
-  if(typeof requestAnimationFrame === "function") requestAnimationFrame(restart);
-  else restart();
-  autoTimer = setTimeout(()=>{
-    autoTimer=null;
-    // 再確認一次：這段期間使用者可能已改動或離開此頁
-    if(stage==="collect" && validBirthday()) submit();
-  }, AUTO_SUBMIT_MS);
-}
+/* ⚠️ 原本這裡有「填妥後 1 秒自動送出」的機制，
+   但出生時間是選填欄位，使用者填完生日後可能還想繼續選時辰，
+   自動送出會在他們選之前就把計算跑掉。
+   改成完全手動：輕觸水晶球，或在任一欄位按 Enter，才會送出。 */
 
 /* ── 熱區行為 ── */
 hotBall.addEventListener("click", ()=>{
-  if(stage==="intro"){
-    // skill：一次點擊 = 開聲 + 進入下一步，不可拆成兩步
-    soundOn = true;
-    bgmStart();                      // 與開聲同一個動作，不另外要求操作
-    go("collect");
-  } else if(stage==="collect" && validBirthday()){
-    submit();
-  }
+  if(stage==="collect" && validBirthday()) submit();
 });
-hotSun.addEventListener("click", restart);
+/* ⚠️ 這裡不能直接把 restart 當 handler 傳進去——
+   點擊事件會繼續冒泡到 document，被「點擊畫面開始」的全域監聽器
+   （unlockSoundOnce）接手，在同一次點擊裡把 restart() 剛重置好的
+   「點擊畫面進入測驗」等待畫面立刻蓋過去，畫面上完全看不到那句提示。
+   用 stopPropagation() 擋掉冒泡即可。 */
+hotSun.addEventListener("click", (e)=>{ e.stopPropagation(); restart(); });
 
 function submit(){
-  cancelAutoSubmit();
   const d=currentBirthdayStr();
   try{
     // 先驗證日期可用，但命盤等三道題答完再算——
@@ -587,6 +654,7 @@ function renderQuiz(){
     btn.onclick = ()=>{
       answers[q.key] = q[btn.dataset.k].v;
       btn.classList.add("picked");
+      playClickSfx();
       // 給一點回饋時間再進下一題，避免點完瞬間跳走
       setTimeout(()=>{
         quizIdx++;
@@ -611,30 +679,26 @@ function finishQuiz(){
     document.getElementById("err").textContent = e.message;
     go("collect"); return;
   }
-  go("calc");
-}
-
-/* ── 計算動畫（skill：進度文字單向推進，不可重播）── */
-let calcTimers=[];
-function runCalc(){
-  calcTimers.forEach(clearTimeout); calcTimers=[];
-  const el=document.getElementById("prog");
-  el.textContent=PROGRESS[0];                    // 第 0 步不排 timer
-  const step=CALC_MS/PROGRESS.length;
-  for(let i=1;i<PROGRESS.length;i++){
-    calcTimers.push(setTimeout(()=>el.textContent=PROGRESS[i], step*i));
-  }
-  calcTimers.push(setTimeout(()=>go("reveal"), CALC_MS));
+  go("reveal");
 }
 
 /* ── 揭曉 ── */
 let revealTimer = null;
+let revealNumTimer = null;     // 顯示生命靈數字的計時器——之前沒存 id，離開 reveal 後無法取消
+let resultGuardTimer = null;   // result 階段的 11 秒背景音樂保險計時器，離開該階段時要能取消
 function runReveal(){
   const n=document.getElementById("num");
   // 對齊 v3 的爆光中心，讓數字自光團中浮現
   n.style.left=REVEAL_POS.x+"%"; n.style.top=REVEAL_POS.y+"%";
   n.innerHTML=""; n.classList.remove("on");
-  setTimeout(()=>{
+  clearTimeout(revealNumTimer);
+  revealNumTimer = setTimeout(()=>{
+    // ⚠️ 這顆計時器本來沒有存 id，永遠無法取消——
+    //    若使用者在它觸發前就「重新測算」，chart 會變成 null，
+    //    這裡讀 chart.numbers.life 就會直接拋例外、把整支 JS 打斷。
+    //    加上 stage 與 chart 是否還在的雙重檢查，離開 reveal 或
+    //    重新測算之後，這顆延遲計時器就安全地什麼都不做。
+    if(stage!=="reveal" || !chart) return;
     n.innerHTML = `<span class="lead">你 的 生 命 靈 數</span>` +
                   `<span class="digit">${chart.numbers.life}</span>`;
     n.classList.add("on");
@@ -696,7 +760,7 @@ function radarSVG(pct){
 const PRICE = 999;
 /* 上鎖章節數。用於解鎖後的說明文字；
    數量須與下方 lock() 的呼叫次數一致，由 promise 測試把關。 */
-const LOCK_COUNT = 10;
+const LOCK_COUNT = 9;
 
 /* ── 九宮格 SVG ──
    3×3 格線，有的數字實心、缺的虛線；成形的連線以金色貫穿。
@@ -748,7 +812,7 @@ function tryUnlock(){
     `解鎖完整報告　NT$${PRICE}\n\n` +
     "陰影面・人生課題・桃花正緣・爛桃花警訊・\n" +
     "事業財運・流年五年・大運0–120歲・缺補建議・\n" +
-    `數字檢測・完整總表，共 ${report.highlights.total} 項。\n\n` +
+    `完整總表，共 ${report.highlights.total} 項。\n\n` +
     "一次付費，永久觀看。確認要購買嗎？"
   );
   if(!ok) return;
@@ -994,10 +1058,6 @@ function buildReport(){
          <p class="dim" style="margin-bottom:6px">補「${x.field}」（${x.reason}）：${x.info.short}</p>
          <div class="pairs">${x.sample.map(pp=>`<div class="pr good"><b>${pp}</b></div>`).join("")}</div>`).join("")}`:""}`);
 
-  h += lock("數 字 檢 測",
-    "手機、身分證、車牌——這些每天在用的數字，正在悄悄影響你。輸入號碼，立刻知道它們合不合你、該補什麼。",
-    toolHTML(c, mg));
-
   h += lock("完 整 分 析 總 表",
     `你命盤中所有可歸納的要點，共 ${r.highlights.total} 項，分 ${r.highlights.categories.length} 大類，一次全部攤開。`,
     `${r.highlights.categories.map(cat=>`
@@ -1019,68 +1079,6 @@ function buildReport(){
     </div>`;
   }
   return h;
-}
-
-/** 數字檢測的表單（抽出以便在上鎖區塊內重用） */
-function toolHTML(c, mg){
-  return `
-    <div class="tfix">
-      <div class="tfix-k">你 的 主 體 · 不 可 更 動</div>
-      <div class="tfix-b">
-        <div class="tfix-d">${c.input.date.replace(/-/g," / ")}</div>
-        <div class="tfix-n">
-          <span>生命靈數 <b>${c.numbers.life}</b></span>
-          <span>五行 <b>${c.element}</b></span>
-          <span>磁場 <b>${mg.dominant?mg.dominant.field:"空盤"}</b></span>
-        </div>
-      </div>
-      <p class="tfix-p">${mg.resolve.unresolved.length
-        ? `你的本命有「${mg.resolve.unresolved.map(u=>u.field).join("、")}」尚未化解，
-           需要補上 ${[...new Set(mg.resolve.unresolved.flatMap(u=>u.missing))].join("、")}。
-           以下的後天數字，就是用來補這個缺口的。`
-        : `你的本命凶星都已化解，後天數字只要維持不扣分即可。`}</p>
-    </div>
-
-    <p class="q">可以填什麼</p>
-    <p>只要是會反覆出現在你生活中的數字，都帶著它自己的磁場。</p>
-    <div class="texs">
-      ${TOOL_EXAMPLES.map(e=>`
-        <div class="tex">
-          <span class="tex-l">${e.label}${e.note?`<em>${e.note}</em>`:""}</span>
-          <div><b>${e.title}</b><i>${e.desc}</i></div>
-        </div>`).join("")}
-    </div>
-
-    <p class="q">系統會算出什麼</p>
-    <div class="tguide">
-      <div class="tg"><span>1</span><p>把每組號碼拆成相鄰兩位數，對照出各自帶了哪些磁場</p></div>
-      <div class="tg"><span>2</span><p>比對這些磁場與你本命的關係——是補足、是重疊，還是相沖</p></div>
-      <div class="tg"><span>3</span><p>統計所有號碼合起來，你補到了什麼、還缺什麼</p></div>
-      <div class="tg"><span>4</span><p>若某組號碼反而帶進凶星，會直接指出並建議更換</p></div>
-    </div>
-
-    <p class="q">填入你的號碼</p>
-    <p class="dim">左邊自己命名，右邊填號碼（可含英文）。
-       不需要全部填滿，填幾項就算幾項。</p>
-    <div class="tform">
-      <div id="toolRows">
-        ${Array.from({length: TOOL_ROWS_INIT}, (_,i)=>toolRowHTML(i)).join("")}
-      </div>
-      <button class="taddbtn" id="toolAdd">＋ 新增一列（最多 ${TOOL_ROWS_MAX} 列）</button>
-    </div>
-
-    <button class="cta" id="toolRun">開 始 測 算</button>
-
-    <div class="tsafe">
-      <div class="tsafe-i">＊</div>
-      <p><b>僅供測算</b><br>
-      本程式不會留下任何記錄。你輸入的號碼只在你自己的裝置上即時運算，
-      算完立即清除，不會上傳、不會儲存，也不會傳送到任何伺服器，
-      因此沒有個資外洩的問題。<br>
-      若仍有疑慮，身分證只填<b>首字母＋後四碼</b>也能得到結果。</p>
-    </div>
-
-    <div id="toolOut"></div>`;
 }
 
 /**
@@ -1105,225 +1103,7 @@ function bindReport(){
   const buy = document.getElementById("buyNow");
   if(buy) buy.onclick = tryUnlock;
   const rs = document.getElementById("restart");
-  if(rs) rs.onclick = restart;
-  bindTool();
-}
-
-/* ══════════════════════════════════════════════════════════
-   數字檢測工具
-   全部欄位皆為自由填寫：左欄自行輸入名稱、右欄輸入數字。
-   預設給 5 列，不足時可自行新增至上限。
-   ⚠️ 不預設項目名稱，是因為每個人手上的數字組合差異很大
-      （有人有三支門號、有人有多個帳戶），固定選項反而綁手綁腳。
-   ══════════════════════════════════════════════════════════ */
-/* 可填項目的範例。每則一個標題與一句說明，
-   用來提示使用者「什麼樣的數字值得算」。 */
-const TOOL_EXAMPLES = [
-  { label:"手機號碼", title:"你的手機號碼藏著什麼磁場",
-    desc:"看感情、人際與財運正在被哪種能量放大。" },
-  { label:"身分證字號", note:"可只填後 4 碼",
-    ph:"身分證字號（可填後 4 碼）",
-    title:"身分證數字揭露你的隱藏命格",
-    desc:"解析你不容易被看見的天賦與人生課題。" },
-  { label:"車牌", note:"可只填後 4 碼",
-    ph:"車牌號碼（可只填後 4 碼）",
-    title:"你的車牌正在帶你往哪裡走",
-    desc:"看行動運、工作運與外出能量是否順行。" },
-  { label:"工號／學號", title:"編號透露你的團體角色",
-    desc:"看你在職場或群體中，最容易成為哪一種人。" },
-  { label:"特殊日期", title:"這個重要日期會帶來什麼結果",
-    desc:"解析一段關係、工作或人生事件的未來走向。" },
-];
-
-const TOOL_ROWS_INIT = 5;    // 初始空白列數
-const TOOL_ROWS_MAX  = 10;   // 上限，避免一次算太多導致頁面過長
-
-/** 產生一列輸入欄（name 與 number） */
-/* 產生一列輸入欄。
-   ⚠️ 數字欄不可用 inputmode="numeric"——身分證與車牌都含英文，
-      限制成純數字鍵盤會讓人打不出 A、M 等字母。
-      改用一般文字鍵盤，並以 autocapitalize 自動轉大寫，
-      省去使用者切換大小寫的麻煩。 */
-/* hint=false 時不帶提示文字。
-   初始的五列用範例名稱引導，之後使用者自行新增的列一律留白——
-   已經填過幾列的人不需要再被提示，空白反而乾淨。 */
-function toolRowHTML(i, hint=true){
-  const ex = hint ? TOOL_EXAMPLES[i % TOOL_EXAMPLES.length] : null;
-  return `<div class="trow" data-i="${i}">
-      <input class="tname" placeholder="${ex ? (ex.ph || ex.label) : ""}" maxlength="18">
-      <input class="tnum" type="text" inputmode="text"
-             autocapitalize="characters" autocomplete="off" spellcheck="false"
-             placeholder="${ex ? "數字或含英文" : ""}">
-      <button class="tdel" title="刪除這一列">×</button>
-    </div>`;
-}
-
-/* 綁定檢測頁的互動。頁面為動態產生，每次顯示都要重新綁定。 */
-function bindTool(){
-  const runBtn = document.getElementById("toolRun");
-  if(!runBtn) return;                 // 免費版沒有這一頁
-  const box = document.getElementById("toolRows");
-  const addBtn = document.getElementById("toolAdd");
-
-  const refresh = ()=>{
-    const n = box.querySelectorAll(".trow").length;
-    if(addBtn) addBtn.style.display = n >= TOOL_ROWS_MAX ? "none" : "block";
-    // 至少保留一列，避免全部刪光後無從輸入
-    box.querySelectorAll(".tdel").forEach(b=>{
-      b.style.visibility = n <= 1 ? "hidden" : "visible";
-    });
-  };
-
-  const bindRow = (row)=>{
-    const del = row.querySelector(".tdel");
-    if(del) del.onclick = ()=>{
-      if(box.querySelectorAll(".trow").length <= 1) return;
-      row.remove(); refresh();
-    };
-  };
-
-  box.querySelectorAll(".trow").forEach(bindRow);
-  refresh();
-
-  if(addBtn){
-    addBtn.onclick = ()=>{
-      const n = box.querySelectorAll(".trow").length;
-      if(n >= TOOL_ROWS_MAX) return;
-      const tmp = document.createElement("div");
-      tmp.innerHTML = toolRowHTML(n, false);   // 自行新增的列不帶提示
-      const row = tmp.firstElementChild;
-      box.appendChild(row);
-      bindRow(row);
-      refresh();
-      const nameEl = row.querySelector(".tname");
-      if(nameEl) nameEl.focus();
-    };
-  }
-  runBtn.onclick = runTool;
-}
-
-/* 執行檢測：彙整所有欄位 → 逐項分析 → 底部總結 */
-function runTool(){
-  const out = document.getElementById("toolOut");
-  if(!out) return;
-
-  // 收集所有自由填寫的欄位。
-  // 只取數字，英文字母（如身分證開頭的 M）會被忽略——
-  // 數字易經只看 1–9，字母不入卦。
-  const entries = [];
-  document.querySelectorAll("#toolRows .trow").forEach((row,i)=>{
-    const nameEl = row.querySelector(".tname"), numEl = row.querySelector(".tnum");
-    const nm  = nameEl ? nameEl.value.trim() : "";
-    const raw = numEl ? String(numEl.value).trim() : "";
-    // 英文字母轉成官方對應的兩位數（A→10 等）後再逐位拆解
-    const v = normalizeDigits(raw);
-    if(v.length >= 2) entries.push({ label: nm || `項目 ${i+1}`, digits: v, raw });
-  });
-
-  if(!entries.length){
-    out.innerHTML = `<p class="dim" style="text-align:center;margin-top:18px">
-      請至少填入一組數字（2 位以上）再開始測算。</p>`;
-    return;
-  }
-
-  const kindCls = k => k==="吉" ? "good" : k==="凶" ? "bad" : "mid";
-
-  // 逐項分析
-  const results = entries.map(e=>{
-    const a = analyzeNumber(e.digits, e.label);
-    const m = matchScore(magnet, a);
-    return { ...e, a, m };
-  });
-
-  // 全體統計：把所有後天數字合起來看整體補了什麼、還缺什麼
-  const totalCounts = {};
-  FIELDS.forEach(f => totalCounts[f] = 0);
-  results.forEach(r => FIELDS.forEach(f => totalCounts[f] += r.a.counts[f]));
-  const haveGood = GOOD_FIELDS.filter(f => totalCounts[f] > 0);
-  const lackGood = GOOD_FIELDS.filter(f => totalCounts[f] === 0);
-  // 本命未化解的凶星，是否已被後天數字補上
-  const fixed = magRep.resolve.unresolved.filter(u =>
-    u.missing.every(f => totalCounts[f] > 0));
-  const stillBad = magRep.resolve.unresolved.filter(u =>
-    !u.missing.every(f => totalCounts[f] > 0));
-
-  const avg = Math.round(results.reduce((s,r)=>s+r.a.score,0)/results.length);
-  const best = results.reduce((a,b)=> b.a.score > a.a.score ? b : a);
-  const worst = results.reduce((a,b)=> b.a.score < a.a.score ? b : a);
-
-  out.innerHTML = `
-    <p class="q">逐項結果</p>
-    ${results.map(r=>{
-      const col = r.a.score>=75 ? "#8FC79A" : r.a.score>=55 ? "var(--kin)" : "#E58B7B";
-      return `
-      <div class="tres">
-        <div class="tres-h">
-          <b>${r.label}</b>
-          <span style="color:${col}">${r.a.score}</span>
-        </div>
-        ${r.a.total ? `
-          <div class="pairs">${r.a.pairs.map(p=>
-            `<div class="pr ${kindCls(FIELD_INFO[p.field].kind)}"><b>${p.pair}</b><span>${p.field}</span></div>`).join("")}</div>
-          <div class="ratio"><i class="g" style="width:${r.a.goodRatio}%"></i><i class="b" style="width:${100-r.a.goodRatio}%"></i></div>
-          <p class="dim" style="margin:6px 0 0">
-            吉星 ${r.a.goodRatio}%　·　與本命契合度 ${r.m.score}
-            ${r.m.rescue.length?`　·　可化解你的${r.m.rescue.join("、")}`:""}
-            ${r.m.complement.length?`　·　補上${r.m.complement.join("、")}`:""}
-          </p>`
-        : `<p class="dim" style="margin:0">這組數字幾乎都是 0 與 5，未形成明顯磁場，屬中性。</p>`}
-      </div>`;
-    }).join("")}
-
-    <p class="q">整體統計</p>
-    <div class="tsum">
-      <div class="tsum-row"><span>平均分數</span><b>${avg}</b></div>
-      <div class="tsum-row"><span>最相合</span><b>${best.label}（${best.a.score}）</b></div>
-      <div class="tsum-row"><span>最需調整</span><b>${worst.label}（${worst.a.score}）</b></div>
-    </div>
-
-    <p class="q">你補到了什麼</p>
-    ${haveGood.length ? `
-      <div class="pairs">${haveGood.map(f=>
-        `<div class="pr good"><b>${totalCounts[f]}</b><span>${f}</span></div>`).join("")}</div>
-      <p class="dim">這些吉星已經出現在你的後天數字中。</p>` :
-      `<p class="dim">目前的號碼中沒有吉星組合，補強空間很大。</p>`}
-
-    ${lackGood.length ? `
-      <p class="q">還缺什麼</p>
-      <div class="pairs">${lackGood.map(f=>
-        `<div class="pr mid"><b>—</b><span>${f}</span></div>`).join("")}</div>
-      ${lackGood.map(f=>`
-        <p class="tip"><b>補${f}</b>${FIELD_INFO[f].short}。
-          可用的組合：${PAIR_MAP[f].slice(0,6).join("、")}</p>`).join("")}` : `
-      <p class="q">還缺什麼</p>
-      <p class="dim">四顆吉星你都有了，後天數字的配置相當完整。</p>`}
-
-    <p class="q">本命凶星的化解狀況</p>
-    ${!magRep.resolve.unresolved.length ? `
-      <p class="dim">你的本命沒有未化解的凶星，後天數字只需維持現況即可。</p>` : `
-      ${fixed.map(u=>`
-        <div class="res ok"><div class="h">${u.field}　已被後天數字化解</div>
-        <p>你的號碼中已具備${u.need.join("、")}，補上了本命缺少的部分。</p></div>`).join("")}
-      ${stillBad.map(u=>`
-        <div class="res no"><div class="h">${u.field}　仍未化解</div>
-        <p>需要${u.missing.join("、")}才能化解。建議優先從<b>手機號碼</b>著手——
-           換號成本最低，引動強度又最高。可用組合：${
-             u.missing.map(f=>PAIR_MAP[f].slice(0,4).join("、")).join("；")}</p></div>`).join("")}`}
-
-    <p class="q">給你的行動建議</p>
-    <p>${
-      worst.a.score < 55
-        ? `你的「${worst.label}」分數偏低（${worst.a.score}）。${
-            "若這一項可以更換，優先處理它效益最大；若不易更動（例如身分證），" +
-            "就用其他容易更換的號碼來平衡。"}`
-        : avg >= 75
-          ? "你目前的後天數字整體相當不錯，不需要大動作調整，維持即可。"
-          : "你的後天數字沒有明顯問題，但仍有優化空間。換號碼時挑上面列出的組合即可。"
-    }</p>
-    <p class="dim">提醒：數字是輔助，不是保證。真正改變結果的是你的選擇與行動，
-       這些組合只是讓路走起來順一些。</p>`;
-
-  setTimeout(()=>out.scrollIntoView({behavior:"smooth",block:"start"}), 80);
+  if(rs) rs.onclick = (e)=>{ e.stopPropagation(); restart(); };
 }
 
 /* ── 銷售頁 ── */
@@ -1396,9 +1176,6 @@ function renderSales(){
         <b>大運：0 到 120 歲</b>每九年一步共 14 步，
         哪一步遇貴人、哪一步該防車關、哪一步適合成家立業——一生的地圖</div></div>
       <div class="sellrow"><span>◆</span><div>
-        <b>數字檢測工具</b>電話、身分證號、車牌逐一檢查，
-        還能自訂項目，算完直接告訴你該補哪些數字</div></div>
-      <div class="sellrow"><span>◆</span><div>
         <b>更深層命盤解析</b>${r.highlights.total} 項要點完整攤開，
         分 ${r.highlights.categories.length} 大類</div></div>
 
@@ -1421,7 +1198,7 @@ function renderSales(){
     const ok = confirm(
       "解鎖完整報告\n\n" +
       "包含桃花與正緣、未來五年流年、一生命運走向、\n" +
-      "大運 0–120 歲、數字檢測工具與完整分析總表。\n\n" +
+      "大運 0–120 歲與完整分析總表。\n\n" +
       "確認要解鎖嗎？"
     );
     if(!ok) return;
@@ -1432,8 +1209,33 @@ function renderSales(){
 }
 
 function restart(){
-  cancelAutoSubmit();
-  // 重新測算視為新的一次占卜，解鎖狀態一併重置
+  // ⚠️ 立刻把兩顆熱區鎖死、藏起來，不要等下面 go("intro") 內部
+  //    才透過 setHots() 處理——萬一中間卡了任何一個非同步時序，
+  //    畫面都不該出現「熱區看起來還能點」的空窗期。
+  hotBall.classList.remove("armed"); hotBall.classList.add("idle");
+  hotBall.style.display = "none";
+  hotSun.style.display = "none";
+  // 離開 result 階段的保險計時器也要跟著取消，
+  // 否則使用者在 11 秒內按重新測算，計時器仍會在新一輪測驗途中補觸發。
+  clearTimeout(resultGuardTimer);
+  clearTimeout(revealTimer);
+  clearTimeout(revealNumTimer);
+  // 重新測算視為新的一次占卜，背景音樂也要重置，
+  // 不然 bgmStarted 會卡住讓音樂不再重新淡入，
+  // 或是音樂繼續維持上一輪的播放進度、沒有跟著重新開始。
+  clearInterval(bgmFading);
+  bgmEl.pause();
+  bgmEl.currentTime = 0;
+  bgmEl.volume = 0;
+  bgmStarted = false;
+  document.getElementById("mute").style.display = "none";
+  // 聲音狀態也一併歸零，讓畫面真正回到「剛進場」的樣子——
+  // 重新出現「點擊畫面進入測驗」，需要再點一次才會有聲音，
+  // 而不是直接沿用上一輪已經解鎖過的狀態。
+  soundOn = false;
+  bgmMuted = false;
+  document.getElementById("mute").classList.remove("off");
+  // 解鎖狀態一併重置
   unlocked = false; justUnlocked = false;
   lastReady = null; lastErr = "";
   document.getElementById("book").classList.remove("unlocked");
@@ -1441,9 +1243,14 @@ function restart(){
   if(bar) bar.classList.remove("on");
   document.body.classList.remove("hasbar");
   ["bdY","bdM","bdD","bdH","bdMin"].forEach(id=>document.getElementById(id).value="");
+  document.getElementById("bdNoTime").checked=false;
+  document.getElementById("bdH").disabled=false;
+  document.getElementById("bdMin").disabled=false;
   fillDays();
-  birthTime=null;
+  birthday=null; birthTime=null;
   document.getElementById("err").textContent="";
+  Object.keys(answers).forEach(k=>delete answers[k]);
+  quizIdx=0;
   chart=null; report=null; magnet=null; magRep=null;
   go("intro");
 }
